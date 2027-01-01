@@ -472,6 +472,7 @@
     .bambu-controls button[data-result="error"] { border-color: var(--bambu-error); background: transparent; }
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
+    .bambu-controls button[data-command="light"][aria-busy="true"] { opacity: 1; }
     .bambu-controls button[data-command="stop"]:enabled { border-color: var(--bambu-error); }
     .bambu-controls button[data-command="powerOff"],
     .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
@@ -668,11 +669,15 @@
     let feedbackTimer;
     let actionTimer;
     let pendingLight = null;
+    let lightTimer;
+    const clearLightPreview = () => {
+      clearTimeout(lightTimer);
+      pendingLight = null;
+    };
     let note = '';
     const showNote = text => {
       clearTimeout(actionTimer);
       clearTimeout(feedbackTimer);
-      pendingLight = null;
       note = text;
       updateControls();
       fit();
@@ -706,9 +711,9 @@
         finishPower('');
       }
       const asking = confirmation !== null;
-      if (pendingLight && p.lightReportAt > pendingLight.after && p.chamberLight === pendingLight.mode) {
-        clearTimeout(actionTimer);
-        pendingLight = null;
+      if (pendingLight && (!ready || payload.power === false ||
+          (p.lightReportAt > pendingLight.after && p.chamberLight === pendingLight.mode))) {
+        clearLightPreview();
       }
       controls.hidden = !payload.controls && !hasPower;
       feedback.textContent = controls.hidden || asking || powerConfirm ? '' :
@@ -737,7 +742,7 @@
           const known = ['on', 'off'].includes(p.chamberLight);
           button.hidden = !payload.controls || powerConfirm || payload.power === false || asking;
           button.disabled = !ready || !known || !!pendingLight;
-          button.setAttribute('aria-pressed', String(ready && p.chamberLight === 'on'));
+          button.setAttribute('aria-pressed', String(ready && (pendingLight?.mode ?? p.chamberLight) === 'on'));
           button.setAttribute('aria-busy', String(!!pendingLight));
           button.title = !ready || !known ? 'Warte auf Lichtstatus' : pendingLight ?
             'Warte auf Bestätigung' : p.chamberLight === 'on' ? 'Licht ausschalten' : 'Licht einschalten';
@@ -790,11 +795,21 @@
             showNote('');
             const light = cmd === 'light';
             const mode = payload.printer.chamberLight === 'on' ? 'off' : 'on';
-            if (light) pendingLight = { mode, after: payload.printer.lightReportAt || 0 };
-            actionTimer = setTimeout(() => showNote(light ? 'Licht vom Drucker nicht bestätigt' : 'Keine Rückmeldung von Symcon'), 8000);
+            if (light) {
+              pendingLight = { mode, after: payload.printer.lightReportAt || 0 };
+              updateControls();
+              lightTimer = setTimeout(() => {
+                // Drop only the preview and render the latest MQTT state.
+                clearLightPreview();
+                updateControls();
+              }, 5000);
+            } else {
+              actionTimer = setTimeout(() => showNote('Keine Rückmeldung von Symcon'), 8000);
+            }
             try {
               requestAction('PrinterCommand', light ? (mode === 'on' ? 'lightOn' : 'lightOff') : cmd);
             } catch (error) {
+              if (light) clearLightPreview();
               showNote('Übertragung an Symcon fehlgeschlagen');
             }
           }
@@ -866,6 +881,7 @@
         if (typeof update.powerError === 'string') {
           finishPower(update.powerError);
         } else if (typeof update.controlFeedback === 'string') {
+          if (update.controlFeedback) clearLightPreview();
           showNote(update.controlFeedback);
         } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;

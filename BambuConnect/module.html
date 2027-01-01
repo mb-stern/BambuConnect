@@ -20,8 +20,7 @@
       height: 100%;
       min-height: 0;
       padding: 14px;
-      overflow-x: hidden;
-      overflow-y: auto;
+      overflow: hidden;
       color: var(--bambu-text);
       background: linear-gradient(180deg, #edf6fb 0%, #f5fbfd 100%);
       font-family: inherit;
@@ -74,6 +73,11 @@
 
     .bambu-tile * {
       box-sizing: border-box;
+    }
+
+    .bambu-content {
+      display: flow-root;
+      transform-origin: top center;
     }
 
     .bambu-head {
@@ -255,7 +259,7 @@
 
     .bambu-secondary {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
       gap: 7px;
     }
 
@@ -296,7 +300,7 @@
 
     .bambu-filaments {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
       gap: 7px;
     }
 
@@ -366,6 +370,21 @@
       display: grid;
     }
 
+    @container (max-width: 555px) {
+      .bambu-secondary .bambu-metric,
+      .bambu-filament { padding: 6px; }
+      .bambu-secondary .bambu-metric-head { grid-template-columns: 14px minmax(0, 1fr); gap: 3px; }
+      .bambu-secondary .bambu-icon,
+      .bambu-secondary .bambu-icon svg { width: 14px; height: 14px; }
+      .bambu-secondary .bambu-metric-label { font-size: 10px; }
+    }
+
+    .bambu-content.compact .bambu-metric { min-height: 0; padding: 5px; }
+    .bambu-content.compact .bambu-main { margin-bottom: 5px; }
+    .bambu-content.compact .bambu-details { margin-top: 5px; gap: 4px; }
+    .bambu-content.compact .bambu-filament { padding: 4px; }
+    .bambu-content.compact .bambu-head { margin-bottom: 5px; }
+
     @container (max-width: 330px) {
       .bambu-main {
         grid-template-columns: 112px minmax(0, 1fr);
@@ -385,29 +404,31 @@
     }
   </style>
 
-  <div class="bambu-head">
-    <div>
-      <div class="bambu-title" data-bind="title"></div>
-      <div class="bambu-job" data-bind="printName"></div>
+  <div class="bambu-content">
+    <div class="bambu-head">
+      <div>
+        <div class="bambu-title" data-bind="title"></div>
+        <div class="bambu-job" data-bind="printName"></div>
+      </div>
+      <div class="bambu-status" data-bind="status"></div>
     </div>
-    <div class="bambu-status" data-bind="status"></div>
-  </div>
 
-  <div class="bambu-main">
-    <div class="bambu-ring" data-bind="ring">
-      <div class="bambu-ring-inner">
-        <div>
-          <div class="bambu-percent" data-bind="progress"></div>
-          <div class="bambu-percent-label">Fortschritt</div>
+    <div class="bambu-main">
+      <div class="bambu-ring" data-bind="ring">
+        <div class="bambu-ring-inner">
+          <div>
+            <div class="bambu-percent" data-bind="progress"></div>
+            <div class="bambu-percent-label">Fortschritt</div>
+          </div>
         </div>
       </div>
+      <div class="bambu-primary" data-bind="primary"></div>
     </div>
-    <div class="bambu-primary" data-bind="primary"></div>
-  </div>
 
-  <div class="bambu-secondary" data-bind="secondary"></div>
-  <div class="bambu-details" data-bind="details"></div>
-  <div class="bambu-updated" data-bind="updated"></div>
+    <div class="bambu-secondary" data-bind="secondary"></div>
+    <div class="bambu-details" data-bind="details"></div>
+    <div class="bambu-updated" data-bind="updated"></div>
+  </div>
 </div>
 
 <script>
@@ -514,9 +535,27 @@
       details.innerHTML = detailsHtml();
       details.dataset.visible = details.innerHTML !== '' ? 'true' : 'false';
       root.querySelector('[data-bind="updated"]').textContent = formatUpdated(printer.updatedAt);
+      fit();
+    };
+
+    const content = root.querySelector('.bambu-content');
+    let frame;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const style = getComputedStyle(root);
+        const height = root.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        if (height <= 0 || !content.offsetWidth) return;
+        content.classList.remove('compact');
+        if (content.offsetHeight > height) content.classList.add('compact');
+        const scale = Math.min(1, height / Math.max(1, content.offsetHeight));
+        content.style.transform = scale < 1 ? `scale(${scale})` : '';
+      });
     };
 
     render();
+    new ResizeObserver(fit).observe(root);
+    document.fonts?.ready.then(fit);
 
     window.addEventListener('message', (event) => {
       if (!event.data) {

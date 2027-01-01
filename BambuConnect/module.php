@@ -174,10 +174,6 @@ class BambuConnect extends IPSModuleStrict
         if (array_key_exists('Payload', $data)) {
             $payload = (string)$data['Payload'];
 
-            if (function_exists('IPS_GetKernelDate') && IPS_GetKernelDate() > 1670886000) {
-                $payload = utf8_decode($payload);
-            }
-
             $payload = $this->normalizeMqttPayload($payload);
             $topic = (string)($data['Topic'] ?? '');
             if ($this->ReadPropertyBoolean('EnableControls')) {
@@ -196,6 +192,19 @@ class BambuConnect extends IPSModuleStrict
         }
 
         return '';
+    }
+
+    private function publishPrinterRequest(string $serial, array $body): mixed
+    {
+        // IPSModuleStrict: only the MQTT Payload is binary (hex). The envelope remains JSON.
+        return $this->SendDataToParent(json_encode([
+            'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
+            'PacketType' => 3,
+            'QualityOfService' => 0,
+            'Retain' => false,
+            'Topic' => 'device/' . $serial . '/request',
+            'Payload' => bin2hex(json_encode($body, JSON_THROW_ON_ERROR))
+        ], JSON_THROW_ON_ERROR));
     }
 
     private function requestMissingPrintData(string $topic, bool $wasOnline): void
@@ -219,14 +228,7 @@ class BambuConnect extends IPSModuleStrict
 
         $this->SetBuffer('LastFullRequest', (string)time());
         try {
-            $this->SendDataToParent(json_encode([
-                'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
-                'PacketType' => 3,
-                'QualityOfService' => 0,
-                'Retain' => false,
-                'Topic' => 'device/' . $match[1] . '/request',
-                'Payload' => '{"pushing":{"sequence_id":"0","command":"pushall"}}'
-            ], JSON_THROW_ON_ERROR));
+            $this->publishPrinterRequest($match[1], ['pushing' => ['sequence_id' => '0', 'command' => 'pushall']]);
         } catch (Throwable $e) {
             $this->SendDebug('MQTT', 'Statusabfrage fehlgeschlagen: ' . $e->getMessage(), 0);
         }
@@ -402,12 +404,7 @@ class BambuConnect extends IPSModuleStrict
         }
         try {
             $this->SetBuffer('PendingCommand', $sequence);
-            $result = $this->SendDataToParent(json_encode([
-                'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
-                'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => false,
-                'Topic' => 'device/' . $serial . '/request',
-                'Payload' => json_encode($body, JSON_THROW_ON_ERROR)
-            ], JSON_THROW_ON_ERROR));
+            $result = $this->publishPrinterRequest($serial, $body);
             if ($result === false) {
                 $this->controlFeedback('MQTT-Versand fehlgeschlagen');
             } elseif (!in_array($Value, ['lightOn', 'lightOff'], true) && $this->GetBuffer('PendingCommand') === $sequence) {

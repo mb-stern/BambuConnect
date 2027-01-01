@@ -461,27 +461,15 @@
       white-space: nowrap;
       padding-inline: 4px;
     }
-    .bambu-controls button[data-command="power"]::before {
-      content: '';
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      margin-right: 6px;
-      border-radius: 50%;
-      background: var(--bambu-muted);
-    }
-    .bambu-controls button[data-command="power"][aria-checked="true"]::before { background: var(--bambu-ok); }
-    .bambu-controls button[data-command="power"][aria-busy="true"]::before { background: var(--bambu-accent); }
-    .bambu-controls button[data-command="power"][data-result="ok"] { border-color: var(--bambu-ok); }
-    .bambu-controls button[data-command="power"][data-result="error"] { border-color: var(--bambu-error); }
-    .bambu-controls button[data-command="power"][data-result="error"]::before { background: var(--bambu-error); }
     .bambu-controls button[data-command="pause"],
     .bambu-controls button[data-command="resume"] { min-width: 88px; }
     .bambu-controls button:active { border-color: var(--bambu-accent); }
     .bambu-footer { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
     .bambu-footer .bambu-updated { margin: 0 0 0 auto; flex: none; }
     .bambu-feedback { min-width: 0; font-size: 10px; line-height: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .bambu-controls button[aria-checked="true"],
     .bambu-controls button[aria-pressed="true"] { border-color: var(--bambu-accent); background: color-mix(in srgb, var(--bambu-accent) 15%, transparent); }
+    .bambu-controls button[data-result="error"] { border-color: var(--bambu-error); background: transparent; }
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
     .bambu-controls button[data-command="stop"]:enabled { border-color: var(--bambu-error); }
@@ -699,8 +687,8 @@
       clearTimeout(powerTimer);
       clearTimeout(resultTimer);
       powerPending = null;
-      powerResult = error ? 'error' : 'ok';
-      resultTimer = setTimeout(() => { powerResult = ''; updateControls(); }, 3000);
+      powerResult = error ? 'error' : '';
+      if (error) resultTimer = setTimeout(() => { powerResult = ''; updateControls(); }, 3000);
       if (error) showNote(error);
     };
     let confirmation = null;
@@ -740,7 +728,7 @@
             button.setAttribute('aria-busy', String(busy));
             button.dataset.result = powerResult;
             button.textContent = busy ? 'Schaltet …' : powerResult === 'error' ? 'Fehler' :
-              (powerResult === 'ok' ? '✓ ' : '') + (payload.power ? 'Strom an' : 'Strom aus');
+              payload.power ? 'Strom an' : 'Strom aus';
             button.title = busy ? 'Warte auf die Steckdose' : button.disabled ?
               'Ausschalten nur bei Bereit oder Fertig' : payload.power ? 'Strom ausschalten' : 'Strom einschalten';
           }

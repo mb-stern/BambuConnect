@@ -57,7 +57,8 @@ class BambuConnect extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(1);
+        // Symcon 9.1 introduced HTML tiles in fullscreen. Older kernels only support type 1 for HTML.
+        $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
         $this->MaintainStatusVariables();
         $this->syncStatusVariables($this->buildConnectionAwareState($this->getState()));

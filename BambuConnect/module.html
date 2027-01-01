@@ -454,8 +454,11 @@
       pointer-events: auto;
     }
     .bambu-controls button:active { background: var(--bambu-accent); color: white; }
-    .bambu-feedback { text-align: center; margin-top: 5px; font-size: 12px; }
-    .bambu-feedback:empty { display: none; }
+    .bambu-footer { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+    .bambu-footer .bambu-updated { margin: 0 0 0 auto; flex: none; }
+    .bambu-feedback { min-width: 0; font-size: 10px; line-height: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .bambu-controls button[aria-pressed="true"] { border-color: var(--bambu-accent); box-shadow: inset 0 -2px var(--bambu-accent); }
+    .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
     .bambu-controls button[data-command="stop"] { border-color: var(--bambu-error); }
     .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
@@ -505,8 +508,10 @@
       <button type="button" data-command="cancel" hidden>Zurück</button>
       <button type="button" data-command="stopConfirmed" hidden>Ja, Druck abbrechen</button>
     </div>
-    <div class="bambu-feedback" role="status" aria-live="polite"></div>
-    <div class="bambu-updated" data-bind="updated"></div>
+    <div class="bambu-footer">
+      <div class="bambu-feedback" role="status" aria-live="polite"></div>
+      <div class="bambu-updated" data-bind="updated"></div>
+    </div>
   </div>
 </div>
 
@@ -659,10 +664,12 @@
     const feedback = root.querySelector('.bambu-feedback');
     let feedbackTimer;
     let actionTimer;
+    let pendingLight = null;
     let note = '';
     const showNote = text => {
       clearTimeout(actionTimer);
       clearTimeout(feedbackTimer);
+      pendingLight = null;
       note = text;
       updateControls();
       fit();
@@ -679,11 +686,20 @@
       const running = p.status === 'RUNNING';
       if (!ready || (!running && !paused) || confirmation !== p.printName) confirmation = null;
       const asking = confirmation !== null;
+      if (pendingLight && p.lightReportAt > pendingLight.after && p.chamberLight === pendingLight.mode) {
+        clearTimeout(actionTimer);
+        pendingLight = null;
+      }
       controls.hidden = !payload.controls;
       feedback.textContent = !payload.controls || asking ? '' : (reason || note);
       controls.querySelector('span').hidden = !asking;
       controls.querySelectorAll('button').forEach(button => {
         const cmd = button.dataset.command;
+        if (cmd === 'lightOn' || cmd === 'lightOff') {
+          const mode = cmd === 'lightOn' ? 'on' : 'off';
+          button.setAttribute('aria-pressed', String(ready && p.chamberLight === mode));
+          button.setAttribute('aria-busy', String(pendingLight?.mode === mode));
+        }
         button.hidden = asking !== ['cancel', 'stopConfirmed'].includes(cmd)
           || (cmd === 'pause' && !running) || (cmd === 'resume' && !paused) || (cmd === 'stop' && !running && !paused);
         button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'stop' && !running && !paused);
@@ -706,8 +722,10 @@
           if (typeof requestAction !== 'function') {
             showNote('Steuerung in dieser Ansicht nicht verfügbar');
           } else {
-            showNote(button.textContent + ' …');
-            actionTimer = setTimeout(() => showNote('Keine Rückmeldung von Symcon'), 5000);
+            showNote('');
+            const light = cmd === 'lightOn' || cmd === 'lightOff';
+            if (light) pendingLight = { mode: cmd === 'lightOn' ? 'on' : 'off', after: payload.printer.lightReportAt || 0 };
+            actionTimer = setTimeout(() => showNote(light ? 'Licht vom Drucker nicht bestätigt' : 'Keine Rückmeldung von Symcon'), 8000);
             try {
               requestAction('PrinterCommand', cmd);
             } catch (error) {

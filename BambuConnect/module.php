@@ -117,7 +117,9 @@ class BambuConnect extends IPSModuleStrict
         $reply = $data['system'] ?? $data['print'] ?? $data['pushing'] ?? [];
         if ($pending !== '' && (string)($reply['sequence_id'] ?? '') === $pending && isset($reply['result'])) {
             $this->SetBuffer('PendingCommand', '');
-            $this->controlFeedback('Druckerantwort: ' . (string)$reply['result']);
+            $success = strtolower((string)$reply['result']) === 'success';
+            $reason = trim((string)($reply['reason'] ?? ''));
+            $this->controlFeedback($success ? '' : 'Drucker: ' . ($reason !== '' ? $reason : (string)$reply['result']));
         }
         $state = $this->parseState($data);
         $this->WriteAttributeString('PayloadBuffer', '');
@@ -380,12 +382,12 @@ class BambuConnect extends IPSModuleStrict
         }
         $status = strtoupper($state['status']);
         $paused = in_array($status, ['PAUSE', 'PAUSED'], true);
-        $sequence = (string)random_int(10000, 99999999);
+        $sequence = (string)random_int(1, 32767);
         if (in_array($Value, ['lightOn', 'lightOff'], true)) {
             $body = ['system' => [
                 'sequence_id' => $sequence, 'command' => 'ledctrl', 'led_node' => 'chamber_light',
                 'led_mode' => $Value === 'lightOn' ? 'on' : 'off',
-                'led_on_time' => 500, 'led_off_time' => 500, 'loop_times' => 1, 'interval_time' => 1000
+                'led_on_time' => 500, 'led_off_time' => 500, 'loop_times' => 0, 'interval_time' => 0
             ]];
         } elseif ($Value === 'refresh') {
             $body = ['pushing' => ['sequence_id' => $sequence, 'command' => 'pushall']];
@@ -406,8 +408,10 @@ class BambuConnect extends IPSModuleStrict
                 'Topic' => 'device/' . $serial . '/request',
                 'Payload' => json_encode($body, JSON_THROW_ON_ERROR)
             ], JSON_THROW_ON_ERROR));
-            if ($this->GetBuffer('PendingCommand') === $sequence) {
-                $this->controlFeedback($result === false ? 'MQTT-Versand fehlgeschlagen' : 'An MQTT übergeben');
+            if ($result === false) {
+                $this->controlFeedback('MQTT-Versand fehlgeschlagen');
+            } elseif (!in_array($Value, ['lightOn', 'lightOff'], true) && $this->GetBuffer('PendingCommand') === $sequence) {
+                $this->controlFeedback('');
             }
         } catch (Throwable $error) {
             $this->controlFeedback('MQTT-Versand fehlgeschlagen');
@@ -551,6 +555,14 @@ class BambuConnect extends IPSModuleStrict
         $print = is_array($data['print'] ?? null) ? $data['print'] : $data;
         $state = array_replace($this->emptyState(), $this->getState());
         $state['updatedAt'] = date('c');
+        $lights = $print['lights_report'] ?? [];
+        foreach (is_array($lights) ? $lights : [] as $light) {
+            if (($light['node'] ?? '') === 'chamber_light' && in_array($light['mode'] ?? '', ['on', 'off'], true)) {
+                $state['chamberLight'] = $light['mode'];
+                $state['lightReportAt'] = microtime(true);
+                break;
+            }
+        }
 
         $status = $this->stringValue($print, ['gcode_state', 'print_status']);
         if ($status !== '') {
@@ -770,6 +782,8 @@ class BambuConnect extends IPSModuleStrict
             'connectionOnline' => false,
             'status' => '',
             'statusLabel' => 'Unbekannt',
+            'chamberLight' => '',
+            'lightReportAt' => 0,
             'printName' => 'Kein Druckauftrag',
             'progress' => 0,
             'remainingMinutes' => 0,

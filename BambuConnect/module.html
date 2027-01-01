@@ -512,8 +512,7 @@
     </div>
     <div class="bambu-controls" hidden>
       <button type="button" data-command="power" role="switch" aria-live="polite" hidden>Strom ein</button>
-      <button type="button" data-command="lightOn">Licht an</button>
-      <button type="button" data-command="lightOff">Licht aus</button>
+      <button type="button" data-command="light" aria-pressed="false">Licht</button>
       <button type="button" data-command="pause">Pause</button>
       <button type="button" data-command="resume">Fortsetzen</button>
       <button type="button" data-command="stop">Stopp</button>
@@ -734,10 +733,15 @@
           }
           return;
         }
-        if (cmd === 'lightOn' || cmd === 'lightOff') {
-          const mode = cmd === 'lightOn' ? 'on' : 'off';
-          button.setAttribute('aria-pressed', String(ready && p.chamberLight === mode));
-          button.setAttribute('aria-busy', String(pendingLight?.mode === mode));
+        if (cmd === 'light') {
+          const known = ['on', 'off'].includes(p.chamberLight);
+          button.hidden = !payload.controls || powerConfirm || payload.power === false || asking;
+          button.disabled = !ready || !known || !!pendingLight;
+          button.setAttribute('aria-pressed', String(ready && p.chamberLight === 'on'));
+          button.setAttribute('aria-busy', String(!!pendingLight));
+          button.title = !ready || !known ? 'Warte auf Lichtstatus' : pendingLight ?
+            'Warte auf Bestätigung' : p.chamberLight === 'on' ? 'Licht ausschalten' : 'Licht einschalten';
+          return;
         }
         button.hidden = !payload.controls || powerConfirm || payload.power === false || asking !== ['cancel', 'stopConfirmed'].includes(cmd)
           || (cmd === 'pause' && paused) || (cmd === 'resume' && !paused);
@@ -784,11 +788,12 @@
             showNote('Steuerung in dieser Ansicht nicht verfügbar');
           } else {
             showNote('');
-            const light = cmd === 'lightOn' || cmd === 'lightOff';
-            if (light) pendingLight = { mode: cmd === 'lightOn' ? 'on' : 'off', after: payload.printer.lightReportAt || 0 };
+            const light = cmd === 'light';
+            const mode = payload.printer.chamberLight === 'on' ? 'off' : 'on';
+            if (light) pendingLight = { mode, after: payload.printer.lightReportAt || 0 };
             actionTimer = setTimeout(() => showNote(light ? 'Licht vom Drucker nicht bestätigt' : 'Keine Rückmeldung von Symcon'), 8000);
             try {
-              requestAction('PrinterCommand', cmd);
+              requestAction('PrinterCommand', light ? (mode === 'on' ? 'lightOn' : 'lightOff') : cmd);
             } catch (error) {
               showNote('Übertragung an Symcon fehlgeschlagen');
             }

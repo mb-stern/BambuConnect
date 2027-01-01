@@ -39,6 +39,9 @@ class BambuConnect extends IPSModuleStrict
         $this->RegisterPropertyBoolean('CreateAdvancedVariables', false);
         $this->RegisterPropertyBoolean('ShowAdvancedMetrics', true);
         $this->RegisterPropertyString('TileTitle', 'Bambu Drucker');
+        $this->RegisterPropertyBoolean('ShowCamera', false);
+        $this->RegisterPropertyString('CameraUrl', '');
+        $this->RegisterPropertyBoolean('EnableControls', false);
         $this->RegisterPropertyString('Theme', 'symcon');
         $this->RegisterPropertyString('AccentColor', 'symcon');
         $this->RegisterPropertyString('ProgressRingSize', 'medium');
@@ -60,6 +63,7 @@ class BambuConnect extends IPSModuleStrict
         // Symcon 9.1 introduced HTML tiles in fullscreen. Older kernels only support type 1 for HTML.
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
+        $this->SetBuffer('ControlSerial', '');
         $this->SetBuffer('LastFullRequest', '0');
         $this->MaintainStatusVariables();
         $this->syncStatusVariables($this->buildConnectionAwareState($this->getState()));
@@ -167,6 +171,15 @@ class BambuConnect extends IPSModuleStrict
             }
 
             $payload = $this->normalizeMqttPayload($payload);
+            $topic = (string)($data['Topic'] ?? '');
+            if ($this->ReadPropertyBoolean('EnableControls')) {
+                if (!preg_match('~^device/([a-zA-Z0-9_-]+)/report$~D', $topic, $match)) {
+                    return '';
+                }
+                $serial = $this->GetBuffer('ControlSerial');
+                // Never route a command to a different printer on a wildcard subscription.
+                $this->SetBuffer('ControlSerial', $serial === '' || $serial === $match[1] ? $match[1] : '!');
+            }
             $wasOnline = $this->ReadAttributeInteger('LastConnectionOnline') === 1;
             if ($this->processPayload($payload)) {
                 $this->requestMissingPrintData((string)($data['Topic'] ?? ''), $wasOnline);
@@ -209,6 +222,57 @@ class BambuConnect extends IPSModuleStrict
         } catch (Throwable $e) {
             $this->SendDebug('MQTT', 'Statusabfrage fehlgeschlagen: ' . $e->getMessage(), 0);
         }
+    }
+
+    private function cameraUrl(): string
+    {
+        if (!$this->ReadPropertyBoolean('ShowCamera')) {
+            return '';
+        }
+        $url = trim($this->ReadPropertyString('CameraUrl'));
+        $parts = parse_url($url);
+        if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array($parts['scheme'] ?? '', ['http', 'https'], true)
+            || isset($parts['user']) || isset($parts['pass'])) {
+            return '';
+        }
+        return $url;
+    }
+
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        if ($Ident !== 'PrinterCommand' || !$this->ReadPropertyBoolean('EnableControls') || !is_string($Value)) {
+            return;
+        }
+        $serial = $this->GetBuffer('ControlSerial');
+        $state = $this->buildConnectionAwareState($this->getState());
+        if (!$state['connectionOnline'] || in_array($serial, ['', '!'], true)) {
+            return;
+        }
+        $status = strtoupper($state['status']);
+        $paused = in_array($status, ['PAUSE', 'PAUSED'], true);
+        $sequence = (string)time();
+        if (in_array($Value, ['lightOn', 'lightOff'], true)) {
+            $body = ['system' => [
+                'sequence_id' => $sequence, 'command' => 'ledctrl', 'led_node' => 'chamber_light',
+                'led_mode' => $Value === 'lightOn' ? 'on' : 'off',
+                'led_on_time' => 500, 'led_off_time' => 500, 'loop_times' => 1, 'interval_time' => 1000
+            ]];
+        } elseif ($Value === 'refresh') {
+            $body = ['pushing' => ['sequence_id' => $sequence, 'command' => 'pushall']];
+        } elseif (($Value === 'pause' && $status === 'RUNNING') || ($Value === 'resume' && $paused)
+            || ($Value === 'stopConfirmed' && ($paused || $status === 'RUNNING'))) {
+            $body = ['print' => [
+                'sequence_id' => $sequence, 'command' => $Value === 'stopConfirmed' ? 'stop' : $Value, 'param' => ''
+            ]];
+        } else {
+            return;
+        }
+        $this->SendDataToParent(json_encode([
+            'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
+            'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => false,
+            'Topic' => 'device/' . $serial . '/request',
+            'Payload' => json_encode($body, JSON_THROW_ON_ERROR)
+        ], JSON_THROW_ON_ERROR));
     }
 
     public function ConnectMqtt(): bool
@@ -263,6 +327,9 @@ class BambuConnect extends IPSModuleStrict
 
         return [
             'title' => $this->ReadPropertyString('TileTitle'),
+            'cameraUrl' => $this->cameraUrl(),
+            'controls' => $this->ReadPropertyBoolean('EnableControls'),
+            'controlReady' => !in_array($this->GetBuffer('ControlSerial'), ['', '!'], true),
             'theme' => $this->ReadPropertyString('Theme'),
             'accent' => $this->ReadPropertyString('AccentColor'),
             'ringSize' => $this->ReadPropertyString('ProgressRingSize'),

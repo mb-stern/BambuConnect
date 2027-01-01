@@ -71,6 +71,35 @@
           ]
         }
       ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Kamera und Steuerung",
+      "items": [
+        {
+          "type": "CheckBox",
+          "name": "ShowCamera",
+          "caption": "Livebild in der HTML-Kachel anzeigen"
+        },
+        {
+          "type": "ValidationTextBox",
+          "name": "CameraUrl",
+          "caption": "MJPEG-Stream-URL (HTTP oder HTTPS)"
+        },
+        {
+          "type": "Label",
+          "caption": "Nur Browser-Streams ohne Zugangsdaten verwenden. Beim P1P ist ein Kamera-Proxy erforderlich."
+        },
+        {
+          "type": "CheckBox",
+          "name": "EnableControls",
+          "caption": "Drucker in der HTML-Kachel steuern"
+        },
+        {
+          "type": "Label",
+          "caption": "Nur für vertrauenswürdige Nutzer. MQTT-Client auf genau einen Drucker beschränken. Abbrechen erfordert eine Bestätigung."
+        }
+      ]
     }
   ],
   "actions": [

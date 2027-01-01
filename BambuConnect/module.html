@@ -402,6 +402,49 @@
         font-size: 23px;
       }
     }
+    .bambu-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .bambu-camera {
+      position: relative;
+      height: clamp(118px, 30vh, 300px);
+      background: #101418;
+      color: white;
+      border-radius: 9px;
+      overflow: hidden;
+      text-align: center;
+      align-content: center;
+    }
+    .bambu-camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    @container (min-width: 820px) {
+      .bambu-layout.with-camera { grid-template-columns: minmax(0, 1fr) minmax(460px, 1fr); }
+      .bambu-camera { height: auto; min-height: 185px; }
+    }
+    .bambu-controls:not([hidden]) {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 5px;
+      margin-top: 8px;
+    }
+    .bambu-controls button {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--bambu-text);
+      background: var(--bambu-panel);
+      border: 1px solid var(--bambu-border);
+      border-radius: 7px;
+      padding: 8px;
+      cursor: pointer;
+    }
+    .bambu-controls button:disabled { opacity: .45; cursor: default; }
+    .bambu-controls button[data-command="stop"] { border-color: var(--bambu-error); }
+    .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
+    .bambu-controls span { align-self: center; font-size: 12px; }
+    .bambu-tile [hidden] { display: none !important; }
   </style>
 
   <div class="bambu-content">
@@ -413,20 +456,39 @@
       <div class="bambu-status" data-bind="status"></div>
     </div>
 
-    <div class="bambu-main">
-      <div class="bambu-ring" data-bind="ring">
-        <div class="bambu-ring-inner">
-          <div>
-            <div class="bambu-percent" data-bind="progress"></div>
-            <div class="bambu-percent-label">Fortschritt</div>
-          </div>
-        </div>
+    <div class="bambu-layout">
+      <div class="bambu-camera" hidden>
+        <span role="status">Livebild wird geladen …</span>
+        <img hidden alt="Druckerkamera" referrerpolicy="no-referrer">
       </div>
-      <div class="bambu-primary" data-bind="primary"></div>
-    </div>
+      <div>
+        <div class="bambu-main">
+          <div class="bambu-ring" data-bind="ring">
+            <div class="bambu-ring-inner">
+              <div>
+                <div class="bambu-percent" data-bind="progress"></div>
+                <div class="bambu-percent-label">Fortschritt</div>
+              </div>
+            </div>
+          </div>
+          <div class="bambu-primary" data-bind="primary"></div>
+        </div>
 
-    <div class="bambu-secondary" data-bind="secondary"></div>
-    <div class="bambu-details" data-bind="details"></div>
+        <div class="bambu-secondary" data-bind="secondary"></div>
+        <div class="bambu-details" data-bind="details"></div>
+      </div>
+    </div>
+    <div class="bambu-controls" hidden>
+      <button type="button" data-command="lightOn">Licht an</button>
+      <button type="button" data-command="lightOff">Licht aus</button>
+      <button type="button" data-command="refresh">Status laden</button>
+      <button type="button" data-command="pause">Pause</button>
+      <button type="button" data-command="resume">Fortsetzen</button>
+      <button type="button" data-command="stop">Abbrechen</button>
+      <span hidden>Druck wirklich abbrechen?</span>
+      <button type="button" data-command="cancel" hidden>Zurück</button>
+      <button type="button" data-command="stopConfirmed" hidden>Ja, Druck abbrechen</button>
+    </div>
     <div class="bambu-updated" data-bind="updated"></div>
   </div>
 </div>
@@ -513,7 +575,72 @@
       return `<div class="bambu-detail-title">AMS Filamente</div><div class="bambu-filaments">${items}</div>`;
     };
 
+    const camera = root.querySelector('.bambu-camera');
+    const image = camera.querySelector('img');
+    const message = camera.querySelector('span');
+    let stream = '';
+    let retryAt = 0;
+    image.onerror = () => {
+      image.hidden = true;
+      message.textContent = 'Kamera nicht erreichbar';
+      retryAt = Date.now() + 30000;
+    };
+    image.onload = () => { message.textContent = ''; };
+    const updateCamera = () => {
+      const url = /^https?:\/\//i.test(payload.cameraUrl) ? payload.cameraUrl : '';
+      if (stream === url && (!retryAt || Date.now() < retryAt)) return;
+      stream = url;
+      retryAt = 0;
+      image.removeAttribute('src');
+      camera.hidden = !url;
+      root.querySelector('.bambu-layout').classList.toggle('with-camera', !!url);
+      if (url) {
+        message.textContent = 'Livebild wird geladen …';
+        image.hidden = false;
+        image.src = url;
+      }
+    };
+
+    const controls = root.querySelector('.bambu-controls');
+    let confirmation = null;
+    let timeout;
+    const updateControls = () => {
+      const p = payload.printer || {};
+      const ready = payload.controls && payload.controlReady && p.connectionOnline && typeof requestAction === 'function';
+      const paused = ['PAUSE', 'PAUSED'].includes(p.status);
+      const running = p.status === 'RUNNING';
+      if (!ready || (!running && !paused) || confirmation !== p.printName) confirmation = null;
+      const asking = confirmation !== null;
+      controls.hidden = !payload.controls;
+      controls.querySelector('span').hidden = !asking;
+      controls.querySelectorAll('button').forEach(button => {
+        const cmd = button.dataset.command;
+        button.hidden = asking !== ['cancel', 'stopConfirmed'].includes(cmd)
+          || (cmd === 'pause' && paused) || (cmd === 'resume' && !paused);
+        button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'stop' && !running && !paused);
+      });
+    };
+    controls.addEventListener('click', event => {
+      event.stopPropagation();
+      const button = event.target.closest('button');
+      if (!event.isTrusted || !button || button.disabled || button.hidden || controls.hidden) return;
+      const cmd = button.dataset.command;
+      clearTimeout(timeout);
+      if (cmd === 'stop') {
+        confirmation = payload.printer.printName;
+        timeout = setTimeout(() => { confirmation = null; updateControls(); fit(); }, 10000);
+      } else {
+        const confirmed = confirmation !== null && confirmation === payload.printer.printName;
+        confirmation = null;
+        if (cmd !== 'cancel' && (cmd !== 'stopConfirmed' || confirmed)) requestAction('PrinterCommand', cmd);
+      }
+      updateControls();
+      fit();
+    });
+
     const render = () => {
+      updateCamera();
+      updateControls();
       const printer = payload.printer || {};
       const progress = Math.max(0, Math.min(100, Number(printer.progress || 0)));
 
@@ -558,7 +685,7 @@
     document.fonts?.ready.then(fit);
 
     window.addEventListener('message', (event) => {
-      if (!event.data) {
+      if (!event.data || (event.source && event.source !== window.parent && event.source !== window)) {
         return;
       }
 

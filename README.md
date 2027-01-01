@@ -163,10 +163,19 @@ Konfigurierbar sind:
 - Akzentfarbe
 - Groesse des Fortschrittskreises
 - Zusatzwerte in der Kachel
-- AMS-Klima und Filamente auch in kleinen Kacheln (bei Bedarf vertikal scrollbar)
+- AMS-Klima und Filamente auch in kleinen Kacheln
 - AMS-Restmengen
 
 Die Kachel passt ihre Inhalte an die verfuegbare Groesse an. In groesseren Kacheln koennen zusaetzliche AMS-Details eingeblendet werden.
+
+## Kamera und Steuerung
+
+Beide Optionen sind standardmäßig aus. Unter „Kamera und Steuerung“ lassen sie sich unabhängig aktivieren.
+
+- **Livebild** zeigt einen MJPEG-Stream direkt in der HTML-Kachel. Die URL muss vom Anzeigegerät erreichbar sein. Bei HTTPS-Visualisierungen einen HTTPS-Stream verwenden. Keine Passwörter, Zugriffscodes oder geheimen Tokens in die URL eintragen. Die URL wird an die Visualisierung übermittelt.
+- **Bambu P1P** benötigt dafür einen lokalen Kamera-Proxy, z. B. [BambuP1Streamer](https://github.com/slynn1324/BambuP1Streamer). Die MJPEG-Ausgabe des Proxys eintragen. Der MQTT-Client überträgt kein Video.
+- **Steuerung** nur für vertrauenswürdige Nutzer aktivieren. Der MQTT-Client muss genau ein Topic `device/<Seriennummer>/report` abonnieren und auf `device/<Seriennummer>/request` veröffentlichen dürfen. Bei mehreren erkannten Druckern bleibt die Steuerung bis zur Korrektur und erneuten Übernahme der Konfiguration gesperrt.
+- Licht an/aus und Status laden sind nach dem ersten Bericht verfügbar. Bei laufendem Druck erscheint Pause, bei pausiertem Druck Fortsetzen. Abbrechen erfordert in der Kachel eine zweite Bestätigung innerhalb von zehn Sekunden. Der angezeigte Zustand folgt den Meldungen des Druckers. Je nach Firmware und lokalen Berechtigungen kann der Drucker Befehle ablehnen.
 
 ## Verarbeitete Felder
 

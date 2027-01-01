@@ -39,6 +39,7 @@ class BambuConnect extends IPSModuleStrict
         $this->RegisterPropertyBoolean('CreateAdvancedVariables', false);
         $this->RegisterPropertyBoolean('ShowAdvancedMetrics', true);
         $this->RegisterPropertyString('TileTitle', 'Bambu Drucker');
+        $this->RegisterPropertyString('Theme', 'symcon');
         $this->RegisterPropertyString('AccentColor', 'symcon');
         $this->RegisterPropertyString('ProgressRingSize', 'medium');
         $this->RegisterPropertyBoolean('ShowAmsFilaments', true);
@@ -223,6 +224,7 @@ class BambuConnect extends IPSModuleStrict
 
         return [
             'title' => $this->ReadPropertyString('TileTitle'),
+            'theme' => $this->ReadPropertyString('Theme'),
             'accent' => $this->ReadPropertyString('AccentColor'),
             'ringSize' => $this->ReadPropertyString('ProgressRingSize'),
             'showAdvancedMetrics' => $this->ReadPropertyBoolean('ShowAdvancedMetrics'),

@@ -10,6 +10,7 @@ Das Modul ist als eigenstaendige Druckerinstanz gedacht. Die MQTT-Verbindung sel
 - Interner Cache des letzten gueltigen Druckerstatus.
 - Offline-Anzeige in der Kachel, wenn ueber den MQTT Client keine gueltigen Statusdaten mehr eintreffen.
 - Moderne Kachel mit rundem Fortschrittsring.
+- Die Kachel übernimmt standardmäßig Hintergrund, Text- und Akzentfarbe der IP-Symcon-Visualisierung. Unter „Theme“ bleibt „Bambu Connect (hell)“ verfügbar. Eine eigene Akzentfarbe überschreibt den Theme-Standard.
 - Konfigurierbare Akzentfarbe und Groesse des Fortschrittskreises.
 - Anzeige von Druckstatus, Druckname, Fortschritt, Restzeit, Layern, Nozzle-, Bett- und Bauraumtemperatur.
 - Zusatzfelder fuer WLAN, Fehlerstatus, AMS-Temperatur und AMS-Feuchte.

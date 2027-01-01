@@ -42,10 +42,19 @@
         },
         {
           "type": "Select",
+          "name": "Theme",
+          "caption": "Theme",
+          "options": [
+            { "caption": "IP-Symcon übernehmen", "value": "symcon" },
+            { "caption": "Bambu Connect (hell)", "value": "classic" }
+          ]
+        },
+        {
+          "type": "Select",
           "name": "AccentColor",
           "caption": "Akzentfarbe",
           "options": [
-            { "caption": "Standard Blau", "value": "symcon" },
+            { "caption": "Theme-Standard", "value": "symcon" },
             { "caption": "Hellblau", "value": "lightblue" },
             { "caption": "Gruen", "value": "green" },
             { "caption": "Orange", "value": "orange" }

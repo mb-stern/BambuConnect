@@ -1,7 +1,9 @@
-<div class="bambu-tile" data-accent="symcon">
+<div class="bambu-tile" data-theme="symcon" data-accent="symcon">
   <style>
     .bambu-tile {
-      --bambu-bg: #edf6fb;
+      --bambu-track: #d8e8ef;
+      --bambu-card: rgba(255, 255, 255, 0.78);
+      --bambu-stat: rgba(255, 255, 255, 0.94);
       --bambu-panel: #ffffff;
       --bambu-text: #102431;
       --bambu-muted: #637887;
@@ -23,6 +25,25 @@
       background: linear-gradient(180deg, #edf6fb 0%, #f5fbfd 100%);
       font-family: inherit;
       container-type: inline-size;
+    }
+
+    .bambu-tile[data-theme="symcon"] {
+      --bambu-text: var(--content-color, #102431);
+      --bambu-bg: var(--card-color, #edf6fb);
+      --bambu-accent: var(--accent-color, #1976d2);
+      --bambu-panel: var(--bambu-bg);
+      --bambu-card: var(--bambu-panel);
+      --bambu-stat: var(--bambu-panel);
+      background: var(--bambu-bg);
+    }
+
+    @supports (color: color-mix(in srgb, black, white)) {
+      .bambu-tile[data-theme="symcon"] {
+        --bambu-panel: color-mix(in srgb, var(--bambu-text) 6%, var(--bambu-bg));
+        --bambu-muted: color-mix(in srgb, var(--bambu-text) 75%, var(--bambu-bg));
+        --bambu-border: color-mix(in srgb, var(--bambu-text) 18%, var(--bambu-bg));
+        --bambu-track: var(--bambu-border);
+      }
     }
 
     .bambu-tile[data-accent="green"] {
@@ -132,7 +153,7 @@
       place-items: center;
       background:
         radial-gradient(circle at center, var(--bambu-panel) 0 58%, transparent 59%),
-        conic-gradient(var(--bambu-accent) calc(var(--progress) * 1%), #d8e8ef 0);
+        conic-gradient(var(--bambu-accent) calc(var(--progress) * 1%), var(--bambu-track) 0);
       box-shadow: inset 0 0 0 1px rgba(16, 36, 49, 0.08), 0 8px 22px rgba(16, 36, 49, 0.10);
     }
 
@@ -142,7 +163,7 @@
       width: var(--bambu-ring-inner);
       aspect-ratio: 1;
       border-radius: 50%;
-      background: #fff;
+      background: var(--bambu-panel);
       border: 1px solid rgba(16, 36, 49, 0.08);
     }
 
@@ -172,7 +193,7 @@
       padding: 9px;
       border: 1px solid var(--bambu-border);
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.94);
+      background: var(--bambu-stat);
       box-shadow: 0 1px 2px rgba(16, 36, 49, 0.08);
       overflow: hidden;
     }
@@ -240,7 +261,7 @@
     .bambu-secondary .bambu-metric {
       min-height: 50px;
       padding: 8px;
-      background: rgba(255, 255, 255, 0.78);
+      background: var(--bambu-card);
     }
 
     .bambu-secondary .bambu-metric-value {
@@ -283,7 +304,7 @@
       padding: 8px;
       border: 1px solid var(--bambu-border);
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.78);
+      background: var(--bambu-card);
     }
 
     .bambu-filament-head {
@@ -321,7 +342,7 @@
       height: 5px;
       margin-top: 7px;
       border-radius: 999px;
-      background: #d8e8ef;
+      background: var(--bambu-track);
       overflow: hidden;
     }
 
@@ -476,6 +497,7 @@
       const printer = payload.printer || {};
       const progress = Math.max(0, Math.min(100, Number(printer.progress || 0)));
 
+      root.dataset.theme = payload.theme === 'classic' ? 'classic' : 'symcon';
       root.dataset.accent = payload.accent || 'symcon';
       root.dataset.ringSize = payload.ringSize || 'medium';
       root.style.setProperty('--progress', progress);

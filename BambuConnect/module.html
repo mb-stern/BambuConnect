@@ -20,7 +20,8 @@
       height: 100%;
       min-height: 0;
       padding: 14px;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
       color: var(--bambu-text);
       background: linear-gradient(180deg, #edf6fb 0%, #f5fbfd 100%);
       font-family: inherit;
@@ -295,7 +296,7 @@
 
     .bambu-filaments {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
       gap: 7px;
     }
 
@@ -361,10 +362,8 @@
       font-weight: 700;
     }
 
-    @container (min-width: 520px) {
-      .bambu-details[data-visible="true"] {
-        display: grid;
-      }
+    .bambu-details[data-visible="true"] {
+      display: grid;
     }
 
     @container (max-width: 330px) {
@@ -471,8 +470,8 @@
       }
 
       const items = filaments.map((filament) => {
-        const remaining = Number(filament.remaining);
-        const hasRemaining = payload.showAmsRemaining && Number.isFinite(remaining);
+        const remaining = filament.remaining;
+        const hasRemaining = payload.showAmsRemaining && Number.isFinite(remaining) && remaining >= 0;
         const percent = hasRemaining ? Math.max(0, Math.min(100, remaining)) : 0;
         const bar = hasRemaining
           ? `<div class="bambu-filament-bar"><div class="bambu-filament-fill" style="--remaining:${percent}%"></div></div><div class="bambu-filament-remaining">${Math.round(percent)}% Rest</div>`
@@ -483,7 +482,7 @@
             <div class="bambu-filament-head">
               <div class="bambu-swatch" style="--filament-color:${escapeHtml(filament.color || '#d8e1e8')}"></div>
               <div class="bambu-filament-name">${escapeHtml(filament.name || 'Unbekannt')}</div>
-              <div class="bambu-filament-slot">${escapeHtml(filament.slot || '')}</div>
+              <div class="bambu-filament-slot">${escapeHtml(filament.slot ?? '')}</div>
             </div>
             ${bar}
           </div>
@@ -507,9 +506,10 @@
       root.querySelector('[data-bind="status"]').dataset.state = printer.statusLabel || 'Unbekannt';
       root.querySelector('[data-bind="progress"]').textContent = `${Math.round(progress)}%`;
       root.querySelector('[data-bind="primary"]').innerHTML = (payload.metrics?.primary || []).map(metricHtml).join('');
-      root.querySelector('[data-bind="secondary"]').innerHTML = payload.showAdvancedMetrics
-        ? (payload.metrics?.secondary || []).map(metricHtml).join('')
-        : '';
+      root.querySelector('[data-bind="secondary"]').innerHTML = (payload.metrics?.secondary || [])
+        .filter(metric => payload.showAdvancedMetrics ||
+          (payload.showAmsClimate && ['ams', 'humidity'].includes(metric.kind)))
+        .map(metricHtml).join('');
       const details = root.querySelector('[data-bind="details"]');
       details.innerHTML = detailsHtml();
       details.dataset.visible = details.innerHTML !== '' ? 'true' : 'false';

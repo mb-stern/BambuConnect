@@ -162,8 +162,8 @@ Konfigurierbar sind:
 - Titel
 - Akzentfarbe
 - Groesse des Fortschrittskreises
-- Zusatzwerte in grosser Kachel
-- AMS-Filamente in grosser Kachel
+- Zusatzwerte in der Kachel
+- AMS-Klima und Filamente auch in kleinen Kacheln (bei Bedarf vertikal scrollbar)
 - AMS-Restmengen
 
 Die Kachel passt ihre Inhalte an die verfuegbare Groesse an. In groesseren Kacheln koennen zusaetzliche AMS-Details eingeblendet werden.

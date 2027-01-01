@@ -267,6 +267,7 @@ class BambuConnect extends IPSModuleStrict
             'accent' => $this->ReadPropertyString('AccentColor'),
             'ringSize' => $this->ReadPropertyString('ProgressRingSize'),
             'showAdvancedMetrics' => $this->ReadPropertyBoolean('ShowAdvancedMetrics'),
+            'showAmsClimate' => $this->ReadPropertyBoolean('CreateAdvancedVariables') || $this->ReadPropertyBoolean('ShowAmsFilaments'),
             'showAmsFilaments' => $this->ReadPropertyBoolean('ShowAmsFilaments'),
             'showAmsRemaining' => $this->ReadPropertyBoolean('ShowAmsRemaining'),
             'printer' => $state,

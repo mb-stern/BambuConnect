@@ -445,7 +445,9 @@
       font-size: 12px;
       font-weight: 600;
       color: var(--bambu-text);
-      background: var(--bambu-panel);
+      appearance: none;
+      background: transparent;
+      box-shadow: none;
       border: 1px solid var(--bambu-border);
       border-radius: 7px;
       padding: 8px;
@@ -453,11 +455,12 @@
       touch-action: manipulation;
       pointer-events: auto;
     }
-    .bambu-controls button:active { background: var(--bambu-accent); color: white; }
+    .bambu-controls button:focus-visible { outline: 2px solid var(--bambu-accent); outline-offset: 2px; }
+    .bambu-controls button:active { border-color: var(--bambu-accent); }
     .bambu-footer { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
     .bambu-footer .bambu-updated { margin: 0 0 0 auto; flex: none; }
     .bambu-feedback { min-width: 0; font-size: 10px; line-height: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .bambu-controls button[aria-pressed="true"] { border-color: var(--bambu-accent); box-shadow: inset 0 -2px var(--bambu-accent); }
+    .bambu-controls button[aria-pressed="true"] { border-color: var(--bambu-accent); background: color-mix(in srgb, var(--bambu-accent) 15%, transparent); }
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
     .bambu-controls button[data-command="stop"] { border-color: var(--bambu-error); }
@@ -618,8 +621,9 @@
     };
     let poll;
     let lastFrame = 0;
+    let retryCameraAfter = 0;
     const requestFrame = () => {
-      if (!payload.directCamera || document.hidden || !root.isConnected || !root.clientWidth) return;
+      if (Date.now() < retryCameraAfter || !payload.directCamera || document.hidden || !root.isConnected || !root.clientWidth) return;
       if (Date.now() - lastFrame > 15000) {
         image.hidden = true;
         message.textContent = 'Keine Antwort von der Kamera';
@@ -637,7 +641,7 @@
         message.textContent = 'Livebild wird geladen …';
         root.querySelector('.bambu-layout').classList.add('with-camera');
         lastFrame = Date.now();
-        poll = setInterval(requestFrame, 5000);
+        poll = setInterval(requestFrame, 2000);
         requestFrame();
         return;
       }
@@ -802,6 +806,7 @@
         } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;
           lastFrame = Date.now();
+          retryCameraAfter = update.cameraFrame ? 0 : Date.now() + 5000;
           image.hidden = !update.cameraFrame;
           message.textContent = update.cameraError || '';
           if (update.cameraFrame) image.src = 'data:image/jpeg;base64,' + update.cameraFrame;

@@ -249,7 +249,7 @@ class BambuConnect extends IPSModuleStrict
             return;
         }
         try {
-            if (microtime(true) - (float)$this->GetBuffer('LastCameraQuery') < 4.5) {
+            if (microtime(true) - (float)$this->GetBuffer('LastCameraQuery') < 1.8) {
                 return;
             }
             $this->SetBuffer('LastCameraQuery', (string)microtime(true));

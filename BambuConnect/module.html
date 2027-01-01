@@ -456,6 +456,8 @@
       pointer-events: auto;
     }
     .bambu-controls button:focus-visible { outline: 2px solid var(--bambu-accent); outline-offset: 2px; }
+    .bambu-controls button[data-command="pause"],
+    .bambu-controls button[data-command="resume"] { min-width: 88px; }
     .bambu-controls button:active { border-color: var(--bambu-accent); }
     .bambu-footer { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
     .bambu-footer .bambu-updated { margin: 0 0 0 auto; flex: none; }
@@ -463,7 +465,7 @@
     .bambu-controls button[aria-pressed="true"] { border-color: var(--bambu-accent); background: color-mix(in srgb, var(--bambu-accent) 15%, transparent); }
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
-    .bambu-controls button[data-command="stop"] { border-color: var(--bambu-error); }
+    .bambu-controls button[data-command="stop"]:enabled { border-color: var(--bambu-error); }
     .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
     .bambu-controls span { align-self: center; font-size: 12px; }
     .bambu-tile [hidden] { display: none !important; }
@@ -506,7 +508,7 @@
       <button type="button" data-command="refresh">Status laden</button>
       <button type="button" data-command="pause">Pause</button>
       <button type="button" data-command="resume">Fortsetzen</button>
-      <button type="button" data-command="stop">Abbrechen</button>
+      <button type="button" data-command="stop">Stopp</button>
       <span hidden>Druck wirklich abbrechen?</span>
       <button type="button" data-command="cancel" hidden>Zurück</button>
       <button type="button" data-command="stopConfirmed" hidden>Ja, Druck abbrechen</button>
@@ -705,8 +707,9 @@
           button.setAttribute('aria-busy', String(pendingLight?.mode === mode));
         }
         button.hidden = asking !== ['cancel', 'stopConfirmed'].includes(cmd)
-          || (cmd === 'pause' && !running) || (cmd === 'resume' && !paused) || (cmd === 'stop' && !running && !paused);
-        button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'stop' && !running && !paused);
+          || (cmd === 'pause' && paused) || (cmd === 'resume' && !paused);
+        button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'resume' && !paused)
+          || (cmd === 'stop' && !running && !paused);
       });
     };
     controls.addEventListener('pointerdown', event => event.stopPropagation());

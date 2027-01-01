@@ -616,12 +616,17 @@
     const camera = root.querySelector('.bambu-camera');
     const image = camera.querySelector('img');
     const message = camera.querySelector('span');
+    let startupUntil = 0;
+    const cameraMessage = error => {
+      message.textContent = Date.now() < startupUntil ? 'Drucker startet – bitte warten …' : error;
+    };
     image.onerror = () => {
       image.hidden = true;
-      message.textContent = 'Kamera nicht erreichbar';
+      cameraMessage('Kamera nicht erreichbar');
       retryCameraAfter = Date.now() + 5000;
     };
     image.onload = () => {
+      startupUntil = 0;
       message.textContent = '';
       if (!image.naturalHeight) return;
       const ratio = String(image.naturalWidth / image.naturalHeight);
@@ -637,7 +642,7 @@
       if (Date.now() < retryCameraAfter || !payload.directCamera || document.hidden || !root.isConnected || !root.clientWidth) return;
       if (Date.now() - lastFrame > 15000) {
         image.hidden = true;
-        message.textContent = 'Keine Antwort von der Kamera';
+        cameraMessage('Keine Antwort von der Kamera');
       }
       if (typeof requestAction === 'function') requestAction('CameraFrame', true);
       else message.textContent = 'Kamera benötigt die Symcon-Visualisierung';
@@ -649,7 +654,8 @@
         image.removeAttribute('src');
         image.hidden = true;
         camera.hidden = false;
-        message.textContent = 'Livebild wird geladen …';
+        startupUntil = Date.now() + (payload.startupSeconds || 0) * 1000;
+        cameraMessage('Livebild wird geladen …');
         root.querySelector('.bambu-layout').classList.add('with-camera');
         lastFrame = Date.now();
         poll = setInterval(requestFrame, 2000);
@@ -891,7 +897,7 @@
           lastFrame = Date.now();
           retryCameraAfter = update.cameraFrame ? 0 : Date.now() + 5000;
           image.hidden = !update.cameraFrame;
-          message.textContent = update.cameraError || '';
+          if (!update.cameraFrame) cameraMessage(update.cameraError || 'Keine Antwort von der Kamera');
           if (update.cameraFrame) image.src = 'data:image/jpeg;base64,' + update.cameraFrame;
         } else if (update.printer) {
           payload = update;

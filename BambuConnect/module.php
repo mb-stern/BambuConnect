@@ -552,6 +552,9 @@ class BambuConnect extends IPSModuleStrict
         return [
             'title' => $this->ReadPropertyString('TileTitle'),
             'power' => $power,
+            'startupSeconds' => $power === true
+                ? max(0, min(90, IPS_GetVariable($this->ReadPropertyInteger('PowerSwitch'))['VariableChanged'] + 90 - time()))
+                : 0,
             'canPowerOff' => $power === true && $this->canPowerOff($state),
             'directCamera' => $power !== false && $this->directCameraEnabled(),
             'controls' => $this->ReadPropertyBoolean('EnableControls'),

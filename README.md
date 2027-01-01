@@ -168,6 +168,10 @@ Konfigurierbar sind:
 
 Die Kachel passt ihre Inhalte an die verfuegbare Groesse an. In groesseren Kacheln koennen zusaetzliche AMS-Details eingeblendet werden.
 
+## Stromversorgung
+
+Unter „Stromversorgung“ die schaltbare Boolean-Variable der Druckersteckdose auswählen. Ohne Auswahl bleibt der Schalter ausgeblendet. Die Kachel verwendet die in Symcon hinterlegte Variablenaktion und übernimmt externe Schaltänderungen. Die Steckdose lässt sich unabhängig von der MQTT-Steuerung einschalten. „Strom aus“ ist nur bei verbundenem Drucker im Zustand „Bereit“ oder „Fertig“ verfügbar und erfordert eine zweite Bestätigung. Vor dem Ausschalten prüfen, ob der Drucker ausreichend abgekühlt ist.
+
 ## Kamera und Steuerung
 
 Beide Optionen sind standardmäßig aus. Unter „Kamera und Steuerung“ lassen sie sich unabhängig aktivieren.

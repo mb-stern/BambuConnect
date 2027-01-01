@@ -95,6 +95,23 @@
           "caption": "Vor dem Abbrechen fragt die Kachel nach einer Bestätigung."
         }
       ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Stromversorgung",
+      "items": [
+        {
+          "type": "SelectVariable",
+          "name": "PowerSwitch",
+          "caption": "Schaltvariable der Druckersteckdose",
+          "validVariableTypes": [0],
+          "requiredAction": 1
+        },
+        {
+          "type": "Label",
+          "caption": "Optional. Nach Auswahl erscheint der Stromschalter in der Kachel. Ausschalten nur bei Bereit oder Fertig und nach Bestätigung."
+        }
+      ]
     }
   ],
   "actions": [

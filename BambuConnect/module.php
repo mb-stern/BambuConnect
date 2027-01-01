@@ -41,6 +41,8 @@ class BambuConnect extends IPSModuleStrict
         $this->RegisterPropertyString('TileTitle', 'Bambu Drucker');
         $this->RegisterPropertyBoolean('ShowCamera', false);
         $this->RegisterPropertyBoolean('EnableControls', false);
+        $this->RegisterPropertyInteger('PowerSwitch', 0);
+        $this->RegisterAttributeInteger('WatchedPowerSwitch', 0);
         $this->RegisterPropertyString('Theme', 'symcon');
         $this->RegisterPropertyString('AccentColor', 'symcon');
         $this->RegisterPropertyString('ProgressRingSize', 'medium');
@@ -60,6 +62,18 @@ class BambuConnect extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
+        $previous = $this->ReadAttributeInteger('WatchedPowerSwitch');
+        $power = $this->ReadPropertyInteger('PowerSwitch');
+        if ($previous > 0 && $previous !== $power) {
+            $this->UnregisterMessage($previous, VM_UPDATE);
+            $this->UnregisterReference($previous);
+        }
+        if ($power > 0 && IPS_VariableExists($power)) {
+            $this->RegisterReference($power);
+            $this->RegisterMessage($power, VM_UPDATE);
+        }
+        $this->WriteAttributeInteger('WatchedPowerSwitch', $power);
+
         // Symcon 9.1 introduced HTML tiles in fullscreen. Older kernels only support type 1 for HTML.
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
@@ -78,6 +92,15 @@ class BambuConnect extends IPSModuleStrict
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
+        if ($Message === VM_UPDATE && $SenderID === $this->ReadPropertyInteger('PowerSwitch')) {
+            if ($this->powerState() === false) {
+                $this->WriteAttributeInteger('LastPayloadTimestamp', 0);
+                $this->SetBuffer('InitialReportRequested', '0');
+                $this->CheckConnection();
+            }
+            $this->UpdateVisualizationValue(json_encode($this->buildPayload(), JSON_UNESCAPED_UNICODE));
+            return;
+        }
         if ($Message === IM_CHANGESTATUS && $SenderID === IPS_GetInstance($this->InstanceID)['ConnectionID']
             && ($Data[0] ?? 0) !== 102) {
             $this->SetBuffer('InitialReportRequested', '0');
@@ -269,7 +292,7 @@ class BambuConnect extends IPSModuleStrict
 
     private function sendCameraFrame(): void
     {
-        if (!$this->directCameraEnabled()) {
+        if (!$this->directCameraEnabled() || $this->powerState() === false) {
             return;
         }
         $lock = 'BambuCamera_' . $this->InstanceID;
@@ -377,8 +400,50 @@ class BambuConnect extends IPSModuleStrict
         $this->UpdateVisualizationValue(json_encode(['controlFeedback' => $message], JSON_THROW_ON_ERROR));
     }
 
+    private function powerState(): ?bool
+    {
+        $id = $this->ReadPropertyInteger('PowerSwitch');
+        if ($id <= 0 || !IPS_VariableExists($id) || IPS_GetVariable($id)['VariableType'] !== 0 || !HasAction($id)) {
+            return null;
+        }
+        return GetValueBoolean($id);
+    }
+
+    private function canPowerOff(array $state): bool
+    {
+        return $state['connectionOnline'] && $this->HasActiveParent()
+            && in_array(strtoupper($state['status']), ['IDLE', 'FINISH', 'FINISHED'], true);
+    }
+
+    private function switchPower(mixed $command): void
+    {
+        $on = $this->powerState();
+        if ($on === null || !in_array($command, ['on', 'offConfirmed'], true)) {
+            return;
+        }
+        $target = $command === 'on';
+        if ($target === $on) {
+            return;
+        }
+        if (!$target && !$this->canPowerOff($this->buildConnectionAwareState($this->getState()))) {
+            $this->controlFeedback('Ausschalten nur bei Bereit oder Fertig');
+            return;
+        }
+        try {
+            if (!RequestAction($this->ReadPropertyInteger('PowerSwitch'), $target)) {
+                $this->controlFeedback('Steckdose konnte nicht geschaltet werden');
+            }
+        } catch (Throwable $error) {
+            $this->controlFeedback('Schaltaktion fehlgeschlagen');
+        }
+    }
+
     public function RequestAction(string $Ident, mixed $Value): void
     {
+        if ($Ident === 'PrinterPower') {
+            $this->switchPower($Value);
+            return;
+        }
         if ($Ident === 'CameraFrame') {
             $this->sendCameraFrame();
             return;
@@ -477,9 +542,12 @@ class BambuConnect extends IPSModuleStrict
     {
         $state = $this->buildConnectionAwareState($this->getState());
 
+        $power = $this->powerState();
         return [
             'title' => $this->ReadPropertyString('TileTitle'),
-            'directCamera' => $this->directCameraEnabled(),
+            'power' => $power,
+            'canPowerOff' => $power === true && $this->canPowerOff($state),
+            'directCamera' => $power !== false && $this->directCameraEnabled(),
             'controls' => $this->ReadPropertyBoolean('EnableControls'),
             'controlReady' => !in_array($this->GetBuffer('ControlSerial'), ['', '!'], true),
             'theme' => $this->ReadPropertyString('Theme'),

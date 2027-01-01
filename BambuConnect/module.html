@@ -466,6 +466,7 @@
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
     .bambu-controls button[data-command="stop"]:enabled { border-color: var(--bambu-error); }
+    .bambu-controls button[data-command="powerOff"],
     .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
     .bambu-controls span { align-self: center; font-size: 12px; }
     .bambu-tile [hidden] { display: none !important; }
@@ -503,12 +504,15 @@
       </div>
     </div>
     <div class="bambu-controls" hidden>
+      <button type="button" data-command="power" hidden>Strom ein</button>
       <button type="button" data-command="lightOn">Licht an</button>
       <button type="button" data-command="lightOff">Licht aus</button>
       <button type="button" data-command="pause">Pause</button>
       <button type="button" data-command="resume">Fortsetzen</button>
       <button type="button" data-command="stop">Stopp</button>
       <span hidden>Druck wirklich abbrechen?</span>
+      <button type="button" data-command="powerCancel" hidden>Zurück</button>
+      <button type="button" data-command="powerOff" hidden>Ja, Strom aus</button>
       <button type="button" data-command="cancel" hidden>Zurück</button>
       <button type="button" data-command="stopConfirmed" hidden>Ja, Druck abbrechen</button>
     </div>
@@ -668,6 +672,8 @@
       fit();
       feedbackTimer = setTimeout(() => { note = ''; updateControls(); fit(); }, 6000);
     };
+    let powerConfirm = false;
+    let powerPending = null;
     let confirmation = null;
     let timeout;
     const updateControls = () => {
@@ -678,22 +684,41 @@
       const paused = ['PAUSE', 'PAUSED'].includes(p.status);
       const running = p.status === 'RUNNING';
       if (!ready || (!running && !paused) || confirmation !== p.printName) confirmation = null;
+      const hasPower = typeof payload.power === 'boolean';
+      if (!payload.power || !payload.canPowerOff) powerConfirm = false;
+      if (powerPending !== null && powerPending === payload.power) {
+        clearTimeout(actionTimer);
+        powerPending = null;
+        note = '';
+      }
       const asking = confirmation !== null;
       if (pendingLight && p.lightReportAt > pendingLight.after && p.chamberLight === pendingLight.mode) {
         clearTimeout(actionTimer);
         pendingLight = null;
       }
-      controls.hidden = !payload.controls;
-      feedback.textContent = !payload.controls || asking ? '' : (reason || note);
-      controls.querySelector('span').hidden = !asking;
+      controls.hidden = !payload.controls && !hasPower;
+      feedback.textContent = controls.hidden || asking || powerConfirm ? '' :
+        (note || (payload.controls && payload.power !== false ? reason : ''));
+      const prompt = controls.querySelector('span');
+      prompt.hidden = !asking && !powerConfirm;
+      prompt.textContent = powerConfirm ? 'Strom wirklich ausschalten?' : 'Druck wirklich abbrechen?';
       controls.querySelectorAll('button').forEach(button => {
         const cmd = button.dataset.command;
+        if (cmd.startsWith('power')) {
+          button.hidden = !hasPower || asking || (cmd === 'power' ? powerConfirm : !powerConfirm);
+          button.disabled = powerPending !== null || (cmd === 'power' && payload.power && !payload.canPowerOff);
+          if (cmd === 'power') {
+            button.textContent = payload.power ? 'Strom aus' : 'Strom ein';
+            button.title = button.disabled ? 'Ausschalten nur bei Bereit oder Fertig' : '';
+          }
+          return;
+        }
         if (cmd === 'lightOn' || cmd === 'lightOff') {
           const mode = cmd === 'lightOn' ? 'on' : 'off';
           button.setAttribute('aria-pressed', String(ready && p.chamberLight === mode));
           button.setAttribute('aria-busy', String(pendingLight?.mode === mode));
         }
-        button.hidden = asking !== ['cancel', 'stopConfirmed'].includes(cmd)
+        button.hidden = !payload.controls || powerConfirm || payload.power === false || asking !== ['cancel', 'stopConfirmed'].includes(cmd)
           || (cmd === 'pause' && paused) || (cmd === 'resume' && !paused);
         button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'resume' && !paused)
           || (cmd === 'stop' && !running && !paused);
@@ -706,7 +731,30 @@
       if (!button || button.disabled || button.hidden || controls.hidden) return;
       const cmd = button.dataset.command;
       clearTimeout(timeout);
-      if (cmd === 'stop') {
+      if (cmd.startsWith('power')) {
+        if (cmd === 'power' && payload.power && payload.canPowerOff) {
+          powerConfirm = true;
+          timeout = setTimeout(() => { powerConfirm = false; updateControls(); fit(); }, 10000);
+        } else {
+          const turnOn = cmd === 'power' && payload.power === false;
+          const turnOff = cmd === 'powerOff' && powerConfirm && payload.power && payload.canPowerOff;
+          powerConfirm = false;
+          if (turnOn || turnOff) {
+            powerPending = turnOn;
+            showNote('Steckdose schaltet …');
+            actionTimer = setTimeout(() => {
+              powerPending = null;
+              showNote('Keine Rückmeldung der Steckdose');
+            }, 8000);
+            try {
+              requestAction('PrinterPower', turnOn ? 'on' : 'offConfirmed');
+            } catch (error) {
+              powerPending = null;
+              showNote('Übertragung an Symcon fehlgeschlagen');
+            }
+          }
+        }
+      } else if (cmd === 'stop') {
         confirmation = payload.printer.printName;
         timeout = setTimeout(() => { confirmation = null; updateControls(); fit(); }, 10000);
       } else {
@@ -792,6 +840,7 @@
         const update = typeof data === 'string' ? JSON.parse(data) : data;
         if (!update || typeof update !== 'object') return;
         if (typeof update.controlFeedback === 'string') {
+          powerPending = null;
           showNote(update.controlFeedback);
         } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;

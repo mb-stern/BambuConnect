@@ -456,6 +456,25 @@
       pointer-events: auto;
     }
     .bambu-controls button:focus-visible { outline: 2px solid var(--bambu-accent); outline-offset: 2px; }
+    .bambu-controls button[data-command="power"] {
+      width: 106px;
+      white-space: nowrap;
+      padding-inline: 4px;
+    }
+    .bambu-controls button[data-command="power"]::before {
+      content: '';
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 50%;
+      background: var(--bambu-muted);
+    }
+    .bambu-controls button[data-command="power"][aria-checked="true"]::before { background: var(--bambu-ok); }
+    .bambu-controls button[data-command="power"][aria-busy="true"]::before { background: var(--bambu-accent); }
+    .bambu-controls button[data-command="power"][data-result="ok"] { border-color: var(--bambu-ok); }
+    .bambu-controls button[data-command="power"][data-result="error"] { border-color: var(--bambu-error); }
+    .bambu-controls button[data-command="power"][data-result="error"]::before { background: var(--bambu-error); }
     .bambu-controls button[data-command="pause"],
     .bambu-controls button[data-command="resume"] { min-width: 88px; }
     .bambu-controls button:active { border-color: var(--bambu-accent); }
@@ -504,7 +523,7 @@
       </div>
     </div>
     <div class="bambu-controls" hidden>
-      <button type="button" data-command="power" hidden>Strom ein</button>
+      <button type="button" data-command="power" role="switch" aria-live="polite" hidden>Strom ein</button>
       <button type="button" data-command="lightOn">Licht an</button>
       <button type="button" data-command="lightOff">Licht aus</button>
       <button type="button" data-command="pause">Pause</button>
@@ -674,6 +693,16 @@
     };
     let powerConfirm = false;
     let powerPending = null;
+    let powerTimer, resultTimer;
+    let powerResult = '';
+    const finishPower = error => {
+      clearTimeout(powerTimer);
+      clearTimeout(resultTimer);
+      powerPending = null;
+      powerResult = error ? 'error' : 'ok';
+      resultTimer = setTimeout(() => { powerResult = ''; updateControls(); }, 3000);
+      if (error) showNote(error);
+    };
     let confirmation = null;
     let timeout;
     const updateControls = () => {
@@ -687,9 +716,7 @@
       const hasPower = typeof payload.power === 'boolean';
       if (!payload.power || !payload.canPowerOff) powerConfirm = false;
       if (powerPending !== null && powerPending === payload.power) {
-        clearTimeout(actionTimer);
-        powerPending = null;
-        note = '';
+        finishPower('');
       }
       const asking = confirmation !== null;
       if (pendingLight && p.lightReportAt > pendingLight.after && p.chamberLight === pendingLight.mode) {
@@ -708,8 +735,14 @@
           button.hidden = !hasPower || asking || (cmd === 'power' ? powerConfirm : !powerConfirm);
           button.disabled = powerPending !== null || (cmd === 'power' && payload.power && !payload.canPowerOff);
           if (cmd === 'power') {
-            button.textContent = payload.power ? 'Strom aus' : 'Strom ein';
-            button.title = button.disabled ? 'Ausschalten nur bei Bereit oder Fertig' : '';
+            const busy = powerPending !== null;
+            button.setAttribute('aria-checked', String(payload.power === true));
+            button.setAttribute('aria-busy', String(busy));
+            button.dataset.result = powerResult;
+            button.textContent = busy ? 'Schaltet …' : powerResult === 'error' ? 'Fehler' :
+              (powerResult === 'ok' ? '✓ ' : '') + (payload.power ? 'Strom an' : 'Strom aus');
+            button.title = busy ? 'Warte auf die Steckdose' : button.disabled ?
+              'Ausschalten nur bei Bereit oder Fertig' : payload.power ? 'Strom ausschalten' : 'Strom einschalten';
           }
           return;
         }
@@ -741,16 +774,14 @@
           powerConfirm = false;
           if (turnOn || turnOff) {
             powerPending = turnOn;
-            showNote('Steckdose schaltet …');
-            actionTimer = setTimeout(() => {
-              powerPending = null;
-              showNote('Keine Rückmeldung der Steckdose');
-            }, 8000);
+            clearTimeout(resultTimer);
+            powerResult = '';
+            note = '';
+            powerTimer = setTimeout(() => finishPower('Keine Rückmeldung der Steckdose'), 8000);
             try {
               requestAction('PrinterPower', turnOn ? 'on' : 'offConfirmed');
             } catch (error) {
-              powerPending = null;
-              showNote('Übertragung an Symcon fehlgeschlagen');
+              finishPower('Übertragung an Symcon fehlgeschlagen');
             }
           }
         }
@@ -839,8 +870,9 @@
       try {
         const update = typeof data === 'string' ? JSON.parse(data) : data;
         if (!update || typeof update !== 'object') return;
-        if (typeof update.controlFeedback === 'string') {
-          powerPending = null;
+        if (typeof update.powerError === 'string') {
+          finishPower(update.powerError);
+        } else if (typeof update.controlFeedback === 'string') {
           showNote(update.controlFeedback);
         } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;

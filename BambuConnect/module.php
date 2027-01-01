@@ -415,6 +415,11 @@ class BambuConnect extends IPSModuleStrict
             && in_array(strtoupper($state['status']), ['IDLE', 'FINISH', 'FINISHED'], true);
     }
 
+    private function powerError(string $message): void
+    {
+        $this->UpdateVisualizationValue(json_encode(['powerError' => $message], JSON_THROW_ON_ERROR));
+    }
+
     private function switchPower(mixed $command): void
     {
         $on = $this->powerState();
@@ -423,18 +428,19 @@ class BambuConnect extends IPSModuleStrict
         }
         $target = $command === 'on';
         if ($target === $on) {
+            $this->UpdateVisualizationValue(json_encode($this->buildPayload(), JSON_UNESCAPED_UNICODE));
             return;
         }
         if (!$target && !$this->canPowerOff($this->buildConnectionAwareState($this->getState()))) {
-            $this->controlFeedback('Ausschalten nur bei Bereit oder Fertig');
+            $this->powerError('Ausschalten nur bei Bereit oder Fertig');
             return;
         }
         try {
             if (!RequestAction($this->ReadPropertyInteger('PowerSwitch'), $target)) {
-                $this->controlFeedback('Steckdose konnte nicht geschaltet werden');
+                $this->powerError('Steckdose konnte nicht geschaltet werden');
             }
         } catch (Throwable $error) {
-            $this->controlFeedback('Schaltaktion fehlgeschlagen');
+            $this->powerError('Schaltaktion fehlgeschlagen');
         }
     }
 

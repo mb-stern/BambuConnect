@@ -604,12 +604,10 @@
     const camera = root.querySelector('.bambu-camera');
     const image = camera.querySelector('img');
     const message = camera.querySelector('span');
-    let stream = '';
-    let retryAt = 0;
     image.onerror = () => {
       image.hidden = true;
       message.textContent = 'Kamera nicht erreichbar';
-      retryAt = Date.now() + 30000;
+      retryCameraAfter = Date.now() + 5000;
     };
     image.onload = () => {
       message.textContent = '';
@@ -620,35 +618,39 @@
         fit();
       }
     };
-    let direct = false;
+    let poll;
+    let lastFrame = 0;
+    let retryCameraAfter = 0;
+    const requestFrame = () => {
+      if (Date.now() < retryCameraAfter || !payload.directCamera || document.hidden || !root.isConnected || !root.clientWidth) return;
+      if (Date.now() - lastFrame > 15000) {
+        image.hidden = true;
+        message.textContent = 'Keine Antwort von der Kamera';
+      }
+      if (typeof requestAction === 'function') requestAction('CameraFrame', true);
+      else message.textContent = 'Kamera benötigt die Symcon-Visualisierung';
+    };
     const updateCamera = () => {
       if (payload.directCamera) {
-        if (direct) return;
-        direct = true;
-        stream = '';
+        if (poll) return;
+        retryCameraAfter = 0;
         image.removeAttribute('src');
         image.hidden = true;
         camera.hidden = false;
-        message.textContent = 'Warte auf Kamerastream …';
+        message.textContent = 'Livebild wird geladen …';
         root.querySelector('.bambu-layout').classList.add('with-camera');
+        lastFrame = Date.now();
+        poll = setInterval(requestFrame, 2000);
+        requestFrame();
         return;
       }
-      if (direct) {
-        direct = false;
-        stream = 'direct';
+      if (poll) {
+        clearInterval(poll);
+        poll = null;
+        image.removeAttribute('src');
       }
-      const url = /^https?:\/\//i.test(payload.cameraUrl) ? payload.cameraUrl : '';
-      if (stream === url && (!retryAt || Date.now() < retryAt)) return;
-      stream = url;
-      retryAt = 0;
-      image.removeAttribute('src');
-      camera.hidden = !url;
-      root.querySelector('.bambu-layout').classList.toggle('with-camera', !!url);
-      if (url) {
-        message.textContent = 'Livebild wird geladen …';
-        image.hidden = false;
-        image.src = url;
-      }
+      camera.hidden = true;
+      root.querySelector('.bambu-layout').classList.remove('with-camera');
     };
 
     const controls = root.querySelector('.bambu-controls');
@@ -793,6 +795,8 @@
           showNote(update.controlFeedback);
         } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;
+          lastFrame = Date.now();
+          retryCameraAfter = update.cameraFrame ? 0 : Date.now() + 5000;
           image.hidden = !update.cameraFrame;
           message.textContent = update.cameraError || '';
           if (update.cameraFrame) image.src = 'data:image/jpeg;base64,' + update.cameraFrame;

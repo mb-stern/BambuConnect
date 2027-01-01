@@ -82,13 +82,8 @@
           "caption": "Livebild in der HTML-Kachel anzeigen"
         },
         {
-          "type": "ValidationTextBox",
-          "name": "CameraUrl",
-          "caption": "Alternative MJPEG-URL (für P1P leer lassen)"
-        },
-        {
           "type": "Label",
-          "caption": "P1P: Das Modul übernimmt Adresse und Zugangscode automatisch. Der integrierte Symcon Client Socket empfängt den Kamerastream dauerhaft, auch bei geschlossener Kachel."
+          "caption": "P1P: PHP lädt das Kamerabild direkt über TLS. Adresse und Zugangscode stammen aus der MQTT-Verbindung."
         },
         {
           "type": "CheckBox",

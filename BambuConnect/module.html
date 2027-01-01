@@ -732,7 +732,7 @@
             button.setAttribute('aria-busy', String(busy));
             button.dataset.result = powerResult;
             button.textContent = busy ? 'Schaltet …' : powerResult === 'error' ? 'Fehler' :
-              payload.power ? 'Strom an' : 'Strom aus';
+              payload.power ? 'Strom aus' : 'Strom ein';
             button.title = busy ? 'Warte auf die Steckdose' : button.disabled ?
               'Ausschalten nur bei Bereit oder Fertig' : payload.power ? 'Strom ausschalten' : 'Strom einschalten';
           }

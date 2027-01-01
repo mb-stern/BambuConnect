@@ -409,18 +409,29 @@
     }
     .bambu-camera {
       position: relative;
-      height: clamp(118px, 30vh, 300px);
-      background: #101418;
-      color: white;
+      --camera-ratio: 1.77777778;
+      place-self: center;
+      width: min(100%, calc(var(--camera-height, 30vh) * var(--camera-ratio)));
+      aspect-ratio: var(--camera-ratio);
+      min-width: 0;
+      min-height: 0;
+      color: var(--bambu-muted);
       border-radius: 9px;
       overflow: hidden;
       text-align: center;
       align-content: center;
     }
+    .bambu-camera span {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+    }
     .bambu-camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-    @container (min-width: 820px) {
+    @container (min-width: 710px) {
       .bambu-layout.with-camera { grid-template-columns: minmax(0, 1fr) minmax(460px, 1fr); }
-      .bambu-camera { height: auto; min-height: 185px; }
+      .bambu-camera { width: 100%; }
     }
     .bambu-controls:not([hidden]) {
       display: flex;
@@ -585,7 +596,15 @@
       message.textContent = 'Kamera nicht erreichbar';
       retryAt = Date.now() + 30000;
     };
-    image.onload = () => { message.textContent = ''; };
+    image.onload = () => {
+      message.textContent = '';
+      if (!image.naturalHeight) return;
+      const ratio = String(image.naturalWidth / image.naturalHeight);
+      if (camera.style.getPropertyValue('--camera-ratio') !== ratio) {
+        camera.style.setProperty('--camera-ratio', ratio);
+        fit();
+      }
+    };
     let poll;
     let lastFrame = 0;
     const requestFrame = () => {
@@ -703,7 +722,16 @@
         const height = root.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
         if (height <= 0 || !content.offsetWidth) return;
         content.classList.remove('compact');
-        if (content.offsetHeight > height) content.classList.add('compact');
+        const sizeCamera = () => {
+          if (camera.hidden) return;
+          const available = height - (content.offsetHeight - camera.offsetHeight);
+          camera.style.setProperty('--camera-height', Math.max(height * 0.32, available - 1) + 'px');
+        };
+        sizeCamera();
+        if (content.offsetHeight > height) {
+          content.classList.add('compact');
+          sizeCamera();
+        }
         const scale = Math.min(1, height / Math.max(1, content.offsetHeight));
         content.style.transform = scale < 1 ? `scale(${scale})` : '';
       });

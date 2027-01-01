@@ -88,7 +88,7 @@
         },
         {
           "type": "Label",
-          "caption": "P1P: Das Modul übernimmt Adresse und Zugangscode automatisch. Das Kamerabild wird etwa alle 2 Sekunden aktualisiert."
+          "caption": "P1P: Das Modul übernimmt Adresse und Zugangscode automatisch. Der integrierte Symcon Client Socket empfängt den Kamerastream dauerhaft, auch bei geschlossener Kachel."
         },
         {
           "type": "CheckBox",

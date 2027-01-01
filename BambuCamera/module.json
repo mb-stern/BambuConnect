@@ -1,0 +1,16 @@
+{
+  "id": "{6D413F9A-D67F-412E-8B80-16A220CE1244}",
+  "name": "BambuCamera",
+  "type": 3,
+  "vendor": "Bambu Lab",
+  "aliases": [],
+  "url": "",
+  "parentRequirements": [
+    "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}"
+  ],
+  "childRequirements": [],
+  "implemented": [
+    "{018EF6B5-AB94-40C6-AA53-46943E824ACF}"
+  ],
+  "prefix": "BCAM"
+}

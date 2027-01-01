@@ -52,6 +52,7 @@ class BambuConnect extends IPSModuleStrict
         $this->RegisterAttributeString('PayloadBuffer', '');
         $this->RegisterAttributeInteger('LastPayloadTimestamp', 0);
         $this->RegisterAttributeInteger('LastConnectionOnline', 0);
+        $this->RegisterTimer('CameraSetup', 0, 'BAMBU_SetupCamera($_IPS["TARGET"]);');
         $this->RegisterTimer('KeepAliveTimer', 0, 'BAMBU_MqttPing($_IPS["TARGET"]);');
         $this->RegisterTimer('ConnectionWatchdogTimer', 0, 'BAMBU_CheckConnection($_IPS["TARGET"]);');
     }
@@ -64,11 +65,24 @@ class BambuConnect extends IPSModuleStrict
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
         $this->SetBuffer('ControlSerial', $this->ReadPropertyBoolean('EnableControls') ? $this->configuredSerial() : '');
-        $this->SetBuffer('LastFullRequest', '0');
+        $this->SetBuffer('InitialReportRequested', '0');
+        $mqtt = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($mqtt > 0) {
+            $this->RegisterMessage($mqtt, IM_CHANGESTATUS);
+        }
         $this->MaintainStatusVariables();
         $this->syncStatusVariables($this->buildConnectionAwareState($this->getState()));
         $this->SetTimerInterval('KeepAliveTimer', 0);
         $this->SetTimerInterval('ConnectionWatchdogTimer', 30000);
+        $this->SetTimerInterval('CameraSetup', 1500);
+    }
+
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
+    {
+        if ($Message === IM_CHANGESTATUS && $SenderID === IPS_GetInstance($this->InstanceID)['ConnectionID']
+            && ($Data[0] ?? 0) !== 102) {
+            $this->SetBuffer('InitialReportRequested', '0');
+        }
     }
 
     public function GetVisualizationTile(): string
@@ -121,16 +135,21 @@ class BambuConnect extends IPSModuleStrict
             $reason = trim((string)($reply['reason'] ?? ''));
             $this->controlFeedback($success ? '' : 'Drucker: ' . ($reason !== '' ? $reason : (string)$reply['result']));
         }
+        $before = $this->getState();
         $state = $this->parseState($data);
+        $changed = $this->ReadAttributeInteger('LastConnectionOnline') !== 1
+            || array_diff_key($state, ['updatedAt' => true]) != array_diff_key($before, ['updatedAt' => true]);
         $this->WriteAttributeString('PayloadBuffer', '');
         $this->WriteAttributeString('LastPayload', $json);
         $this->WriteAttributeString('LastState', json_encode($state, JSON_UNESCAPED_UNICODE));
         $this->WriteAttributeInteger('LastPayloadTimestamp', time());
         $this->WriteAttributeInteger('LastConnectionOnline', 1);
+        if (!$changed) {
+            return true;
+        }
 
         $state = $this->buildConnectionAwareState($state);
 
-        $this->MaintainStatusVariables();
         $this->syncStatusVariables($state);
         $this->UpdateVisualizationValue(json_encode($this->buildPayload(), JSON_UNESCAPED_UNICODE));
         $this->SendDebug(
@@ -214,19 +233,11 @@ class BambuConnect extends IPSModuleStrict
         }
 
         // Incremental reports may omit all unchanged job metadata after connecting.
-        $last = (int)$this->GetBuffer('LastFullRequest');
-        if ($last > 0 && time() - $last < 120) {
+        if ($wasOnline && $this->GetBuffer('InitialReportRequested') === '1') {
             return;
         }
-        $state = $this->getState();
-        $status = strtoupper($state['status']);
-        $missingName = in_array($state['printName'], ['', 'Kein Druckauftrag'], true);
-        $active = in_array($status, ['RUNNING', 'PREPARE', 'PAUSE', 'PAUSED'], true);
-        if ($wasOnline && $last > 0 && $status !== '' && !($active && $missingName)) {
-            return;
-        }
-
-        $this->SetBuffer('LastFullRequest', (string)time());
+        // Bootstrap once per connection. All subsequent changes come from MQTT reports.
+        $this->SetBuffer('InitialReportRequested', '1');
         try {
             $this->publishPrinterRequest($match[1], ['pushing' => ['sequence_id' => '0', 'command' => 'pushall']]);
         } catch (Throwable $e) {
@@ -239,33 +250,89 @@ class BambuConnect extends IPSModuleStrict
         return $this->ReadPropertyBoolean('ShowCamera') && trim($this->ReadPropertyString('CameraUrl')) === '';
     }
 
-    private function sendCameraFrame(): void
+    private function cameraChild(string $ident, string $module, bool $create): int
     {
-        if (!$this->directCameraEnabled()) {
-            return;
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if (!$id && $create) {
+            $id = IPS_CreateInstance($module);
+            IPS_SetParent($id, $this->InstanceID);
+            IPS_SetIdent($id, $ident);
+            IPS_SetName($id, $ident === 'BambuCameraSocket' ? 'Kamera TLS' : 'Kameraempfänger');
+            IPS_SetHidden($id, true);
         }
+        if ($id && (!IPS_InstanceExists($id) || IPS_GetInstance($id)['ModuleInfo']['ModuleID'] !== $module)) {
+            throw new RuntimeException('Kamera-Instanzkonflikt');
+        }
+        return (int)$id;
+    }
+
+    public function CameraData(int $Sender, string $Frame, string $Error): void
+    {
+        if ($this->directCameraEnabled() && $Sender > 0 && $Sender === @IPS_GetObjectIDByIdent('BambuCameraReceiver', $this->InstanceID)) {
+            $this->sendImage($Frame, $Error);
+        }
+    }
+
+    private function sendImage(string $frame, string $error): void
+    {
+        $this->UpdateVisualizationValue(json_encode(['cameraFrame' => $frame, 'cameraError' => $error], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    public function RestartCamera(int $Sender): void
+    {
+        if ($Sender > 0 && $Sender === @IPS_GetObjectIDByIdent('BambuCameraReceiver', $this->InstanceID)) {
+            $this->SetTimerInterval('CameraSetup', 3000);
+        }
+    }
+
+    public function SetupCamera(): void
+    {
+        $this->SetTimerInterval('CameraSetup', 0);
         $lock = 'BambuCamera_' . $this->InstanceID;
         if (!IPS_SemaphoreEnter($lock, 1)) {
+            $this->SetTimerInterval('CameraSetup', 5000);
             return;
         }
         try {
-            if (microtime(true) - (float)$this->GetBuffer('LastCameraQuery') < 1.8) {
+            $enabled = $this->directCameraEnabled();
+            $socket = $this->cameraChild('BambuCameraSocket', '{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}', $enabled);
+            if ($socket && IPS_GetProperty($socket, 'Open')) {
+                IPS_SetProperty($socket, 'Open', false);
+                IPS_ApplyChanges($socket);
+            }
+            if (!$enabled) {
                 return;
             }
-            $this->SetBuffer('LastCameraQuery', (string)microtime(true));
-            try {
-                $result = ['cameraFrame' => base64_encode($this->readCameraJpeg())];
-            } catch (Throwable $error) {
-                $result = ['cameraFrame' => '', 'cameraError' => $error instanceof RuntimeException
-                    ? $error->getMessage() : 'Kamerazugriff in Symcon nicht verfügbar'];
+            $receiver = $this->cameraChild('BambuCameraReceiver', '{6D413F9A-D67F-412E-8B80-16A220CE1244}', true);
+            $connected = IPS_GetInstance($receiver)['ConnectionID'];
+            if (!$connected) {
+                IPS_ConnectInstance($receiver, $socket);
             }
-            $this->UpdateVisualizationValue(json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+            if (IPS_GetInstance($receiver)['ConnectionID'] !== $socket) {
+                throw new RuntimeException('Kamera-Socket nicht verbunden');
+            }
+            $host = $this->cameraHost();
+            $settings = [
+                'Host' => $host, 'Port' => 6000, 'UseSSL' => true,
+                // The printer certificate identifies the serial number, not its LAN address.
+                'VerifyHost' => false, 'VerifyPeer' => true,
+                'CertificateAuthority' => base64_encode(file_get_contents(__DIR__ . '/bbl-ca.pem')),
+                'Open' => true
+            ];
+            foreach ($settings as $name => $value) {
+                IPS_SetProperty($socket, $name, $value);
+            }
+            IPS_ApplyChanges($receiver);
+            IPS_ApplyChanges($socket);
+        } catch (Throwable $error) {
+            $this->sendImage('', $error instanceof RuntimeException ? $error->getMessage() : 'Kamera konnte nicht verbunden werden');
+            $this->SetTimerInterval('CameraSetup', 30000);
         } finally {
             IPS_SemaphoreLeave($lock);
         }
     }
 
-    private function readCameraJpeg(): string
+    private function cameraHost(): string
     {
         $mqtt = IPS_GetInstance($this->InstanceID)['ConnectionID'];
         $socket = $mqtt > 0 ? IPS_GetInstance($mqtt)['ConnectionID'] : 0;
@@ -282,51 +349,8 @@ class BambuConnect extends IPSModuleStrict
             && !filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
             throw new RuntimeException('Ungültiger Drucker-Host');
         }
-        if (!function_exists('stream_socket_client') || !in_array('tls', stream_get_transports(), true)) {
-            throw new RuntimeException('PHP-TLS in Symcon nicht verfügbar');
-        }
-        $context = stream_context_create(['ssl' => [
-            'verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $match[1],
-            'cafile' => __DIR__ . '/bbl-ca.pem'
-        ]]);
-        $stream = @stream_socket_client('tls://' . $host . ':6000', $errno, $reason, 3, STREAM_CLIENT_CONNECT, $context);
-        if (!$stream) {
-            throw new RuntimeException('Kamera nicht erreichbar oder Zertifikat ungültig');
-        }
-        try {
-            stream_set_timeout($stream, 3);
-            $code = IPS_GetProperty($mqtt, 'Password');
-            if ($code === '' || strlen($code) > 32) {
-                throw new RuntimeException('LAN-Zugangscode im MQTT-Client prüfen');
-            }
-            $packet = pack('V4a32a32', 0x40, 0x3000, 0, 0, 'bblp', $code);
-            if (@fwrite($stream, $packet) !== 80) {
-                throw new RuntimeException('Kameraanmeldung fehlgeschlagen');
-            }
-            $deadline = microtime(true) + 4;
-            $read = static function (int $length) use ($stream, $deadline): string {
-                $bytes = '';
-                while (strlen($bytes) < $length) {
-                    $part = @fread($stream, min(16384, $length - strlen($bytes)));
-                    if ($part === false || $part === '' || microtime(true) > $deadline) {
-                        throw new RuntimeException('Kein Kamerabild empfangen');
-                    }
-                    $bytes .= $part;
-                }
-                return $bytes;
-            };
-            $size = unpack('Vsize', $read(16))['size'];
-            if ($size < 4 || $size > 1048576) {
-                throw new RuntimeException('Ungültige Bildgröße');
-            }
-            $jpeg = $read($size);
-            if (substr($jpeg, 0, 2) !== "\xFF\xD8" || substr($jpeg, -2) !== "\xFF\xD9") {
-                throw new RuntimeException('Ungültiges Kamerabild');
-            }
-            return $jpeg;
-        } finally {
-            fclose($stream);
-        }
+
+        return $host;
     }
 
     private function cameraUrl(): string
@@ -365,10 +389,6 @@ class BambuConnect extends IPSModuleStrict
 
     public function RequestAction(string $Ident, mixed $Value): void
     {
-        if ($Ident === 'CameraFrame') {
-            $this->sendCameraFrame();
-            return;
-        }
         if ($Ident !== 'PrinterCommand' || !$this->ReadPropertyBoolean('EnableControls') || !is_string($Value)) {
             return;
         }
@@ -391,8 +411,6 @@ class BambuConnect extends IPSModuleStrict
                 'led_mode' => $Value === 'lightOn' ? 'on' : 'off',
                 'led_on_time' => 500, 'led_off_time' => 500, 'loop_times' => 0, 'interval_time' => 0
             ]];
-        } elseif ($Value === 'refresh') {
-            $body = ['pushing' => ['sequence_id' => $sequence, 'command' => 'pushall']];
         } elseif (($Value === 'pause' && $status === 'RUNNING') || ($Value === 'resume' && $paused)
             || ($Value === 'stopConfirmed' && ($paused || $status === 'RUNNING'))) {
             $body = ['print' => [
@@ -693,13 +711,18 @@ class BambuConnect extends IPSModuleStrict
         }
 
         foreach ($values as $ident => $value) {
-            $objectID = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
-            if ($objectID !== false) {
-                $this->SetValue($ident, $value);
-            }
+            $this->writeChanged($ident, $value);
         }
 
         $this->syncAmsFilamentVariables($state, $advancedEnabled);
+    }
+
+    private function writeChanged(string $ident, mixed $value): void
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if ($id && GetValue($id) !== $value) {
+            $this->SetValue($ident, $value);
+        }
     }
 
     private function syncAmsFilamentVariables(array $state, bool $enabled): void
@@ -732,9 +755,9 @@ class BambuConnect extends IPSModuleStrict
                 continue;
             }
 
-            $this->SetValue($materialIdent, (string)($filament['name'] ?? 'Unbekannt'));
-            $this->SetValue($colorIdent, $this->colorToSymconRgbValue((string)($filament['color'] ?? '')));
-            $this->SetValue($remainingIdent, (int)round((float)($filament['remaining'] ?? 0)));
+            $this->writeChanged($materialIdent, (string)($filament['name'] ?? 'Unbekannt'));
+            $this->writeChanged($colorIdent, $this->colorToSymconRgbValue((string)($filament['color'] ?? '')));
+            $this->writeChanged($remainingIdent, (int)round((float)($filament['remaining'] ?? 0)));
         }
     }
 

@@ -172,10 +172,12 @@ Die Kachel passt ihre Inhalte an die verfuegbare Groesse an. In groesseren Kache
 
 Beide Optionen sind standardmäßig aus. Unter „Kamera und Steuerung“ lassen sie sich unabhängig aktivieren.
 
-- **Bambu P1P direkt:** Livebild einschalten, URL leer lassen. Bei geöffneter Kachel fordert Symcon etwa alle zwei Sekunden ein JPEG über TLS auf TCP-Port 6000 an. Kein separater Proxy nötig. Voraussetzungen sind eine eingebaute Kamera, PHP-TLS, der Drucker als Client-Socket-Host, der LAN-Zugangscode als MQTT-Passwort und das Abo `device/<Seriennummer>/report`. Das Modul prüft das Druckerzertifikat mit der [BBL CA](https://github.com/mrquentin/bambu-controller/blob/main/server/bambu/bbl-ca.pem) und der Seriennummer. Der Zugangscode bleibt in Symcon. Die Bildfolge ist kein flüssiges Video.
+- **Bambu P1P direkt:** Livebild einschalten und URL leer lassen. Das Modul legt unter der Druckerinstanz einen ausgeblendeten, integrierten IP-Symcon Client Socket (TLS, Port 6000) und einen BambuCamera-Empfänger an. Die Kamera sendet nach der Anmeldung fortlaufend JPEG-Bilder. Sämtliche Kacheln teilen sich die Verbindung. Sie bleibt auch bei geschlossener Kachel aktiv. Das Deaktivieren des Livebildes oder Eintragen einer MJPEG-URL schließt den Kamera-Socket. Die Kamera bestimmt die Bildrate.
+- **Verbindung:** Der Kamera-Socket verwendet den Host des MQTT-Sockets. Der Empfänger liest den LAN-Code aus dem MQTT-Client. Benötigt wird das Abo `device/<Seriennummer>/report`. Die TLS-Zertifikatskette wird mit der [BBL CA](https://github.com/mrquentin/bambu-controller/blob/main/server/bambu/bbl-ca.pem) geprüft. Der native Client Socket kann die Seriennummer nicht separat als Zertifikatsnamen verwenden. Deshalb ist die Hostnamenprüfung für die Verbindung über die IP deaktiviert. Die Prüfung bestätigt die Zertifizierungsstelle, aber nicht die Identität des einzelnen Druckers.
+- **Druckdaten:** Beim ersten MQTT-Bericht nach dem Verbinden fordert das Modul einmalig den vollständigen Status an. Danach verarbeitet es eingehende Änderungen. Die Überwachung prüft lokal, wann zuletzt Daten eingetroffen sind. Sie fragt den Drucker nicht periodisch ab.
 - **Alternativ:** Eine vom Anzeigegerät erreichbare MJPEG-URL eintragen. Bei HTTPS-Visualisierungen HTTPS verwenden. Keine Zugangsdaten in URLs eintragen.
 - **Steuerung** nur für vertrauenswürdige Nutzer aktivieren. Der MQTT-Client muss genau ein Topic `device/<Seriennummer>/report` abonnieren und auf `device/<Seriennummer>/request` veröffentlichen dürfen. Bei mehreren erkannten Druckern bleibt die Steuerung bis zur Korrektur und erneuten Übernahme der Konfiguration gesperrt.
-- Licht an und Licht aus sind nach dem ersten Bericht verfügbar. Der Druckerstatus wird automatisch aktualisiert. Bei laufendem Druck erscheint Pause, bei pausiertem Druck Fortsetzen. Abbrechen erfordert in der Kachel eine zweite Bestätigung innerhalb von zehn Sekunden. Der angezeigte Zustand folgt den Meldungen des Druckers. Je nach Firmware und lokalen Berechtigungen kann der Drucker Befehle ablehnen.
+- Licht an und Licht aus sind nach dem ersten Bericht verfügbar. Der Druckerstatus wird automatisch aktualisiert. Die Taste wechselt zwischen Pause und Fortsetzen. Stopp ist bei laufendem und pausiertem Druck verfügbar. Abbrechen erfordert in der Kachel eine zweite Bestätigung innerhalb von zehn Sekunden. Der angezeigte Zustand folgt den Meldungen des Druckers. Je nach Firmware und lokalen Berechtigungen kann der Drucker Befehle ablehnen.
 
 ## Verarbeitete Felder
 
@@ -217,7 +219,11 @@ Repository-Struktur:
 ```text
 library.json
 README.md
+BambuCamera/
+  module.json
+  module.php
 BambuConnect/
+  bbl-ca.pem
   form.json
   module.html
   module.json

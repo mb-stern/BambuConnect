@@ -450,7 +450,12 @@
       border-radius: 7px;
       padding: 8px;
       cursor: pointer;
+      touch-action: manipulation;
+      pointer-events: auto;
     }
+    .bambu-controls button:active { background: var(--bambu-accent); color: white; }
+    .bambu-feedback { text-align: center; margin-top: 5px; font-size: 12px; }
+    .bambu-feedback:empty { display: none; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
     .bambu-controls button[data-command="stop"] { border-color: var(--bambu-error); }
     .bambu-controls button[data-command="stopConfirmed"] { background: #b42332; color: white; }
@@ -500,6 +505,7 @@
       <button type="button" data-command="cancel" hidden>Zurück</button>
       <button type="button" data-command="stopConfirmed" hidden>Ja, Druck abbrechen</button>
     </div>
+    <div class="bambu-feedback" role="status" aria-live="polite"></div>
     <div class="bambu-updated" data-bind="updated"></div>
   </div>
 </div>
@@ -650,28 +656,44 @@
     };
 
     const controls = root.querySelector('.bambu-controls');
+    const feedback = root.querySelector('.bambu-feedback');
+    let feedbackTimer;
+    let actionTimer;
+    let note = '';
+    const showNote = text => {
+      clearTimeout(actionTimer);
+      clearTimeout(feedbackTimer);
+      note = text;
+      updateControls();
+      fit();
+      feedbackTimer = setTimeout(() => { note = ''; updateControls(); fit(); }, 6000);
+    };
     let confirmation = null;
     let timeout;
     const updateControls = () => {
       const p = payload.printer || {};
-      const ready = payload.controls && payload.controlReady && p.connectionOnline && typeof requestAction === 'function';
+      const reason = !p.connectionOnline ? 'Drucker offline' :
+        !payload.controlReady ? 'Warte auf MQTT-Verbindung' : '';
+      const ready = payload.controls && !reason;
       const paused = ['PAUSE', 'PAUSED'].includes(p.status);
       const running = p.status === 'RUNNING';
       if (!ready || (!running && !paused) || confirmation !== p.printName) confirmation = null;
       const asking = confirmation !== null;
       controls.hidden = !payload.controls;
+      feedback.textContent = !payload.controls || asking ? '' : (reason || note);
       controls.querySelector('span').hidden = !asking;
       controls.querySelectorAll('button').forEach(button => {
         const cmd = button.dataset.command;
         button.hidden = asking !== ['cancel', 'stopConfirmed'].includes(cmd)
-          || (cmd === 'pause' && paused) || (cmd === 'resume' && !paused);
+          || (cmd === 'pause' && !running) || (cmd === 'resume' && !paused) || (cmd === 'stop' && !running && !paused);
         button.disabled = !ready || (cmd === 'pause' && !running) || (cmd === 'stop' && !running && !paused);
       });
     };
+    controls.addEventListener('pointerdown', event => event.stopPropagation());
     controls.addEventListener('click', event => {
       event.stopPropagation();
       const button = event.target.closest('button');
-      if (!event.isTrusted || !button || button.disabled || button.hidden || controls.hidden) return;
+      if (!button || button.disabled || button.hidden || controls.hidden) return;
       const cmd = button.dataset.command;
       clearTimeout(timeout);
       if (cmd === 'stop') {
@@ -680,7 +702,19 @@
       } else {
         const confirmed = confirmation !== null && confirmation === payload.printer.printName;
         confirmation = null;
-        if (cmd !== 'cancel' && (cmd !== 'stopConfirmed' || confirmed)) requestAction('PrinterCommand', cmd);
+        if (cmd !== 'cancel' && (cmd !== 'stopConfirmed' || confirmed)) {
+          if (typeof requestAction !== 'function') {
+            showNote('Steuerung in dieser Ansicht nicht verfügbar');
+          } else {
+            showNote(button.textContent + ' …');
+            actionTimer = setTimeout(() => showNote('Keine Rückmeldung von Symcon'), 5000);
+            try {
+              requestAction('PrinterCommand', cmd);
+            } catch (error) {
+              showNote('Übertragung an Symcon fehlgeschlagen');
+            }
+          }
+        }
       }
       updateControls();
       fit();
@@ -745,7 +779,9 @@
       try {
         const update = typeof data === 'string' ? JSON.parse(data) : data;
         if (!update || typeof update !== 'object') return;
-        if ('cameraFrame' in update) {
+        if (typeof update.controlFeedback === 'string') {
+          showNote(update.controlFeedback);
+        } else if ('cameraFrame' in update) {
           if (!payload.directCamera) return;
           lastFrame = Date.now();
           image.hidden = !update.cameraFrame;

@@ -63,7 +63,7 @@ class BambuConnect extends IPSModuleStrict
         // Symcon 9.1 introduced HTML tiles in fullscreen. Older kernels only support type 1 for HTML.
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
-        $this->SetBuffer('ControlSerial', '');
+        $this->SetBuffer('ControlSerial', $this->ReadPropertyBoolean('EnableControls') ? $this->configuredSerial() : '');
         $this->SetBuffer('LastFullRequest', '0');
         $this->MaintainStatusVariables();
         $this->syncStatusVariables($this->buildConnectionAwareState($this->getState()));
@@ -113,6 +113,12 @@ class BambuConnect extends IPSModuleStrict
             return false;
         }
 
+        $pending = $this->GetBuffer('PendingCommand');
+        $reply = $data['system'] ?? $data['print'] ?? $data['pushing'] ?? [];
+        if ($pending !== '' && (string)($reply['sequence_id'] ?? '') === $pending && isset($reply['result'])) {
+            $this->SetBuffer('PendingCommand', '');
+            $this->controlFeedback('Druckerantwort: ' . (string)$reply['result']);
+        }
         $state = $this->parseState($data);
         $this->WriteAttributeString('PayloadBuffer', '');
         $this->WriteAttributeString('LastPayload', $json);
@@ -333,6 +339,26 @@ class BambuConnect extends IPSModuleStrict
         return $url;
     }
 
+    private function configuredSerial(): string
+    {
+        $mqtt = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if (!$mqtt) {
+            return '';
+        }
+        $topics = json_decode(IPS_GetProperty($mqtt, 'Subscriptions'), true);
+        if (!is_array($topics) || count($topics) !== 1
+            || !preg_match('~^device/([a-zA-Z0-9_-]+)/report$~D', $topics[0]['Topic'] ?? '', $match)) {
+            return '';
+        }
+        return $match[1];
+    }
+
+    private function controlFeedback(string $message): void
+    {
+        $this->SendDebug('Steuerung', $message, 0);
+        $this->UpdateVisualizationValue(json_encode(['controlFeedback' => $message], JSON_THROW_ON_ERROR));
+    }
+
     public function RequestAction(string $Ident, mixed $Value): void
     {
         if ($Ident === 'CameraFrame') {
@@ -344,12 +370,17 @@ class BambuConnect extends IPSModuleStrict
         }
         $serial = $this->GetBuffer('ControlSerial');
         $state = $this->buildConnectionAwareState($this->getState());
-        if (!$state['connectionOnline'] || in_array($serial, ['', '!'], true)) {
+        if (!$state['connectionOnline'] || !$this->HasActiveParent()) {
+            $this->controlFeedback('Drucker oder MQTT-Client offline');
+            return;
+        }
+        if ($serial === '' || $serial !== $this->configuredSerial()) {
+            $this->controlFeedback('Drucker im MQTT-Abo nicht eindeutig');
             return;
         }
         $status = strtoupper($state['status']);
         $paused = in_array($status, ['PAUSE', 'PAUSED'], true);
-        $sequence = (string)time();
+        $sequence = (string)random_int(10000, 99999999);
         if (in_array($Value, ['lightOn', 'lightOff'], true)) {
             $body = ['system' => [
                 'sequence_id' => $sequence, 'command' => 'ledctrl', 'led_node' => 'chamber_light',
@@ -364,14 +395,23 @@ class BambuConnect extends IPSModuleStrict
                 'sequence_id' => $sequence, 'command' => $Value === 'stopConfirmed' ? 'stop' : $Value, 'param' => ''
             ]];
         } else {
+            $this->controlFeedback('Aktion im aktuellen Druckstatus nicht möglich');
             return;
         }
-        $this->SendDataToParent(json_encode([
-            'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
-            'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => false,
-            'Topic' => 'device/' . $serial . '/request',
-            'Payload' => json_encode($body, JSON_THROW_ON_ERROR)
-        ], JSON_THROW_ON_ERROR));
+        try {
+            $this->SetBuffer('PendingCommand', $sequence);
+            $result = $this->SendDataToParent(json_encode([
+                'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
+                'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => false,
+                'Topic' => 'device/' . $serial . '/request',
+                'Payload' => json_encode($body, JSON_THROW_ON_ERROR)
+            ], JSON_THROW_ON_ERROR));
+            if ($this->GetBuffer('PendingCommand') === $sequence) {
+                $this->controlFeedback($result === false ? 'MQTT-Versand fehlgeschlagen' : 'An MQTT übergeben');
+            }
+        } catch (Throwable $error) {
+            $this->controlFeedback('MQTT-Versand fehlgeschlagen');
+        }
     }
 
     public function ConnectMqtt(): bool

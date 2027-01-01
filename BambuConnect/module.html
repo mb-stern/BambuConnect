@@ -472,6 +472,7 @@
     .bambu-controls button[data-result="error"] { border-color: var(--bambu-error); background: transparent; }
     .bambu-controls button[aria-busy="true"] { opacity: .65; }
     .bambu-controls button:disabled { opacity: .45; cursor: default; }
+    .bambu-controls button[data-command="light"] { min-width: 78px; }
     .bambu-controls button[data-command="light"][aria-busy="true"] { opacity: 1; }
     .bambu-controls button[data-command="stop"]:enabled { border-color: var(--bambu-error); }
     .bambu-controls button[data-command="powerOff"],
@@ -742,7 +743,9 @@
           const known = ['on', 'off'].includes(p.chamberLight);
           button.hidden = !payload.controls || powerConfirm || payload.power === false || asking;
           button.disabled = !ready || !known || !!pendingLight;
-          button.setAttribute('aria-pressed', String(ready && (pendingLight?.mode ?? p.chamberLight) === 'on'));
+          const lightOn = (pendingLight?.mode ?? p.chamberLight) === 'on';
+          button.textContent = !ready || !known ? 'Licht' : lightOn ? 'Licht aus' : 'Licht ein';
+          button.setAttribute('aria-pressed', String(ready && lightOn));
           button.setAttribute('aria-busy', String(!!pendingLight));
           button.title = !ready || !known ? 'Warte auf Lichtstatus' : pendingLight ?
             'Warte auf Bestätigung' : p.chamberLight === 'on' ? 'Licht ausschalten' : 'Licht einschalten';

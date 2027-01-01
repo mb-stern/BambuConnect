@@ -60,6 +60,7 @@ class BambuConnect extends IPSModuleStrict
         // Symcon 9.1 introduced HTML tiles in fullscreen. Older kernels only support type 1 for HTML.
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
         $this->SetReceiveDataFilter('');
+        $this->SetBuffer('LastFullRequest', '0');
         $this->MaintainStatusVariables();
         $this->syncStatusVariables($this->buildConnectionAwareState($this->getState()));
         $this->SetTimerInterval('KeepAliveTimer', 0);
@@ -166,11 +167,48 @@ class BambuConnect extends IPSModuleStrict
             }
 
             $payload = $this->normalizeMqttPayload($payload);
-            $this->processPayload($payload);
+            $wasOnline = $this->ReadAttributeInteger('LastConnectionOnline') === 1;
+            if ($this->processPayload($payload)) {
+                $this->requestMissingPrintData((string)($data['Topic'] ?? ''), $wasOnline);
+            }
             return '';
         }
 
         return '';
+    }
+
+    private function requestMissingPrintData(string $topic, bool $wasOnline): void
+    {
+        if (preg_match('~^device/([a-zA-Z0-9_-]+)/report$~D', $topic, $match) !== 1) {
+            return;
+        }
+
+        // Incremental reports may omit all unchanged job metadata after connecting.
+        $last = (int)$this->GetBuffer('LastFullRequest');
+        if ($last > 0 && time() - $last < 120) {
+            return;
+        }
+        $state = $this->getState();
+        $status = strtoupper($state['status']);
+        $missingName = in_array($state['printName'], ['', 'Kein Druckauftrag'], true);
+        $active = in_array($status, ['RUNNING', 'PREPARE', 'PAUSE', 'PAUSED'], true);
+        if ($wasOnline && $last > 0 && $status !== '' && !($active && $missingName)) {
+            return;
+        }
+
+        $this->SetBuffer('LastFullRequest', (string)time());
+        try {
+            $this->SendDataToParent(json_encode([
+                'DataID' => '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}',
+                'PacketType' => 3,
+                'QualityOfService' => 0,
+                'Retain' => false,
+                'Topic' => 'device/' . $match[1] . '/request',
+                'Payload' => '{"pushing":{"sequence_id":"0","command":"pushall"}}'
+            ], JSON_THROW_ON_ERROR));
+        } catch (Throwable $e) {
+            $this->SendDebug('MQTT', 'Statusabfrage fehlgeschlagen: ' . $e->getMessage(), 0);
+        }
     }
 
     public function ConnectMqtt(): bool
@@ -624,7 +662,10 @@ class BambuConnect extends IPSModuleStrict
     {
         foreach ($keys as $key) {
             if (isset($data[$key]) && is_scalar($data[$key])) {
-                return trim((string) $data[$key]);
+                $value = trim((string) $data[$key]);
+                if ($value !== '') {
+                    return $value;
+                }
             }
         }
 

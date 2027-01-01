@@ -84,11 +84,11 @@
         {
           "type": "ValidationTextBox",
           "name": "CameraUrl",
-          "caption": "MJPEG-Stream-URL (HTTP oder HTTPS)"
+          "caption": "Alternative MJPEG-URL (für P1P leer lassen)"
         },
         {
           "type": "Label",
-          "caption": "Nur Browser-Streams ohne Zugangsdaten verwenden. Beim P1P ist ein Kamera-Proxy erforderlich."
+          "caption": "P1P: Das Modul übernimmt Adresse und Zugangscode automatisch. Das Kamerabild wird alle 5 Sekunden aktualisiert."
         },
         {
           "type": "CheckBox",
@@ -97,7 +97,7 @@
         },
         {
           "type": "Label",
-          "caption": "Nur für vertrauenswürdige Nutzer. MQTT-Client auf genau einen Drucker beschränken. Abbrechen erfordert eine Bestätigung."
+          "caption": "Vor dem Abbrechen fragt die Kachel nach einer Bestätigung."
         }
       ]
     }

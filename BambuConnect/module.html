@@ -586,7 +586,36 @@
       retryAt = Date.now() + 30000;
     };
     image.onload = () => { message.textContent = ''; };
+    let poll;
+    let lastFrame = 0;
+    const requestFrame = () => {
+      if (!payload.directCamera || document.hidden || !root.isConnected || !root.clientWidth) return;
+      if (Date.now() - lastFrame > 15000) {
+        image.hidden = true;
+        message.textContent = 'Keine Antwort von der Kamera';
+      }
+      if (typeof requestAction === 'function') requestAction('CameraFrame', true);
+      else message.textContent = 'Kamera benötigt die Symcon-Visualisierung';
+    };
     const updateCamera = () => {
+      if (payload.directCamera) {
+        if (poll) return;
+        stream = '';
+        image.removeAttribute('src');
+        image.hidden = true;
+        camera.hidden = false;
+        message.textContent = 'Livebild wird geladen …';
+        root.querySelector('.bambu-layout').classList.add('with-camera');
+        lastFrame = Date.now();
+        poll = setInterval(requestFrame, 5000);
+        requestFrame();
+        return;
+      }
+      if (poll) {
+        clearInterval(poll);
+        poll = null;
+        stream = 'direct';
+      }
       const url = /^https?:\/\//i.test(payload.cameraUrl) ? payload.cameraUrl : '';
       if (stream === url && (!retryAt || Date.now() < retryAt)) return;
       stream = url;
@@ -684,16 +713,26 @@
     new ResizeObserver(fit).observe(root);
     document.fonts?.ready.then(fit);
 
-    window.addEventListener('message', (event) => {
-      if (!event.data || (event.source && event.source !== window.parent && event.source !== window)) {
-        return;
-      }
-
+    window.handleMessage = data => {
       try {
-        payload = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        render();
+        const update = typeof data === 'string' ? JSON.parse(data) : data;
+        if (!update || typeof update !== 'object') return;
+        if ('cameraFrame' in update) {
+          if (!payload.directCamera) return;
+          lastFrame = Date.now();
+          image.hidden = !update.cameraFrame;
+          message.textContent = update.cameraError || '';
+          if (update.cameraFrame) image.src = 'data:image/jpeg;base64,' + update.cameraFrame;
+        } else if (update.printer) {
+          payload = update;
+          render();
+        }
       } catch (error) {
+        // Ignore unrelated host messages.
       }
+    };
+    window.addEventListener('message', event => {
+      if (!event.source || event.source === window.parent || event.source === window) window.handleMessage(event.data);
     });
   })();
 </script>

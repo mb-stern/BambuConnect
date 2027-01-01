@@ -224,6 +224,101 @@ class BambuConnect extends IPSModuleStrict
         }
     }
 
+    private function directCameraEnabled(): bool
+    {
+        return $this->ReadPropertyBoolean('ShowCamera') && trim($this->ReadPropertyString('CameraUrl')) === '';
+    }
+
+    private function sendCameraFrame(): void
+    {
+        if (!$this->directCameraEnabled()) {
+            return;
+        }
+        $lock = 'BambuCamera_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 1)) {
+            return;
+        }
+        try {
+            if (microtime(true) - (float)$this->GetBuffer('LastCameraQuery') < 4.5) {
+                return;
+            }
+            $this->SetBuffer('LastCameraQuery', (string)microtime(true));
+            try {
+                $result = ['cameraFrame' => base64_encode($this->readCameraJpeg())];
+            } catch (Throwable $error) {
+                $result = ['cameraFrame' => '', 'cameraError' => $error instanceof RuntimeException
+                    ? $error->getMessage() : 'Kamerazugriff in Symcon nicht verfügbar'];
+            }
+            $this->UpdateVisualizationValue(json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    private function readCameraJpeg(): string
+    {
+        $mqtt = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        $socket = $mqtt > 0 ? IPS_GetInstance($mqtt)['ConnectionID'] : 0;
+        if (!$socket) {
+            throw new RuntimeException('MQTT-Verbindung fehlt');
+        }
+        $host = trim(IPS_GetProperty($socket, 'Host'));
+        $topics = json_decode(IPS_GetProperty($mqtt, 'Subscriptions'), true);
+        if (!is_array($topics) || count($topics) !== 1
+            || !preg_match('~^device/([a-zA-Z0-9_-]+)/report$~D', $topics[0]['Topic'] ?? '', $match)) {
+            throw new RuntimeException('Drucker im MQTT-Abo nicht eindeutig');
+        }
+        if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            && !filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+            throw new RuntimeException('Ungültiger Drucker-Host');
+        }
+        if (!function_exists('stream_socket_client') || !in_array('tls', stream_get_transports(), true)) {
+            throw new RuntimeException('PHP-TLS in Symcon nicht verfügbar');
+        }
+        $context = stream_context_create(['ssl' => [
+            'verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $match[1],
+            'cafile' => __DIR__ . '/bbl-ca.pem'
+        ]]);
+        $stream = @stream_socket_client('tls://' . $host . ':6000', $errno, $reason, 3, STREAM_CLIENT_CONNECT, $context);
+        if (!$stream) {
+            throw new RuntimeException('Kamera nicht erreichbar oder Zertifikat ungültig');
+        }
+        try {
+            stream_set_timeout($stream, 3);
+            $code = IPS_GetProperty($mqtt, 'Password');
+            if ($code === '' || strlen($code) > 32) {
+                throw new RuntimeException('LAN-Zugangscode im MQTT-Client prüfen');
+            }
+            $packet = pack('V4a32a32', 0x40, 0x3000, 0, 0, 'bblp', $code);
+            if (@fwrite($stream, $packet) !== 80) {
+                throw new RuntimeException('Kameraanmeldung fehlgeschlagen');
+            }
+            $deadline = microtime(true) + 4;
+            $read = static function (int $length) use ($stream, $deadline): string {
+                $bytes = '';
+                while (strlen($bytes) < $length) {
+                    $part = @fread($stream, min(16384, $length - strlen($bytes)));
+                    if ($part === false || $part === '' || microtime(true) > $deadline) {
+                        throw new RuntimeException('Kein Kamerabild empfangen');
+                    }
+                    $bytes .= $part;
+                }
+                return $bytes;
+            };
+            $size = unpack('Vsize', $read(16))['size'];
+            if ($size < 4 || $size > 1048576) {
+                throw new RuntimeException('Ungültige Bildgröße');
+            }
+            $jpeg = $read($size);
+            if (substr($jpeg, 0, 2) !== "\xFF\xD8" || substr($jpeg, -2) !== "\xFF\xD9") {
+                throw new RuntimeException('Ungültiges Kamerabild');
+            }
+            return $jpeg;
+        } finally {
+            fclose($stream);
+        }
+    }
+
     private function cameraUrl(): string
     {
         if (!$this->ReadPropertyBoolean('ShowCamera')) {
@@ -240,6 +335,10 @@ class BambuConnect extends IPSModuleStrict
 
     public function RequestAction(string $Ident, mixed $Value): void
     {
+        if ($Ident === 'CameraFrame') {
+            $this->sendCameraFrame();
+            return;
+        }
         if ($Ident !== 'PrinterCommand' || !$this->ReadPropertyBoolean('EnableControls') || !is_string($Value)) {
             return;
         }
@@ -327,6 +426,7 @@ class BambuConnect extends IPSModuleStrict
 
         return [
             'title' => $this->ReadPropertyString('TileTitle'),
+            'directCamera' => $this->directCameraEnabled(),
             'cameraUrl' => $this->cameraUrl(),
             'controls' => $this->ReadPropertyBoolean('EnableControls'),
             'controlReady' => !in_array($this->GetBuffer('ControlSerial'), ['', '!'], true),

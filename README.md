@@ -172,8 +172,8 @@ Die Kachel passt ihre Inhalte an die verfuegbare Groesse an. In groesseren Kache
 
 Beide Optionen sind standardmäßig aus. Unter „Kamera und Steuerung“ lassen sie sich unabhängig aktivieren.
 
-- **Livebild** zeigt einen MJPEG-Stream direkt in der HTML-Kachel. Die URL muss vom Anzeigegerät erreichbar sein. Bei HTTPS-Visualisierungen einen HTTPS-Stream verwenden. Keine Passwörter, Zugriffscodes oder geheimen Tokens in die URL eintragen. Die URL wird an die Visualisierung übermittelt.
-- **Bambu P1P** benötigt dafür einen lokalen Kamera-Proxy, z. B. [BambuP1Streamer](https://github.com/slynn1324/BambuP1Streamer). Die MJPEG-Ausgabe des Proxys eintragen. Der MQTT-Client überträgt kein Video.
+- **Bambu P1P direkt:** Livebild einschalten, URL leer lassen. Bei geöffneter Kachel fordert Symcon alle fünf Sekunden ein JPEG über TLS auf TCP-Port 6000 an. Kein separater Proxy nötig. Voraussetzungen sind eine eingebaute Kamera, PHP-TLS, der Drucker als Client-Socket-Host, der LAN-Zugangscode als MQTT-Passwort und das Abo `device/<Seriennummer>/report`. Das Modul prüft das Druckerzertifikat mit der [BBL CA](https://github.com/mrquentin/bambu-controller/blob/main/server/bambu/bbl-ca.pem) und der Seriennummer. Der Zugangscode bleibt in Symcon. Die Bildfolge ist kein flüssiges Video.
+- **Alternativ:** Eine vom Anzeigegerät erreichbare MJPEG-URL eintragen. Bei HTTPS-Visualisierungen HTTPS verwenden. Keine Zugangsdaten in URLs eintragen.
 - **Steuerung** nur für vertrauenswürdige Nutzer aktivieren. Der MQTT-Client muss genau ein Topic `device/<Seriennummer>/report` abonnieren und auf `device/<Seriennummer>/request` veröffentlichen dürfen. Bei mehreren erkannten Druckern bleibt die Steuerung bis zur Korrektur und erneuten Übernahme der Konfiguration gesperrt.
 - Licht an/aus und Status laden sind nach dem ersten Bericht verfügbar. Bei laufendem Druck erscheint Pause, bei pausiertem Druck Fortsetzen. Abbrechen erfordert in der Kachel eine zweite Bestätigung innerhalb von zehn Sekunden. Der angezeigte Zustand folgt den Meldungen des Druckers. Je nach Firmware und lokalen Berechtigungen kann der Drucker Befehle ablehnen.
 
